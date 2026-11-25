@@ -3445,6 +3445,10 @@ class LDATAService:
                 f"Reloading the integration re-checks it."
             )
 
+    def panel_is_ldata(self, panel_id: str | None) -> bool:
+        """Return True if the panel is an LDATA hub (its energy can come from the ledger)."""
+        return panel_id in self._ldata_panel_ids
+
     def panel_uses_hourly_energy(self, panel_id: str) -> bool:
         """Return True if consumption energy for this panel comes from energy_ledger.
 

@@ -1250,8 +1250,17 @@ class LDATADailyUsageSensor(_DailyEnergySensorMixin, LDATAEntity, SensorEntity, 
             # on the first day under the ledger), without float drift.
             offset = self._state - self._ledger_ref
             self._state = value if abs(offset) < _LEDGER_OFFSET_EPSILON_KWH else value + offset
-        # else: first reading under the ledger on this day, or a lower ledger
-        # total (a breaker left the panel) — keep the current state.
+        elif self._ledger_ref is None and value > self._state:
+            # First reading under the ledger on this day: the ledger booked
+            # every hour of the day, also those before the panel switched to
+            # it, while this sensor may have missed some (a panel still on
+            # the lifetime counter path reads hourly deltas as counters).
+            # Take the ledger's total when it is higher; a higher restored
+            # state (an upgrade's) is kept.
+            self._state = value
+        # else: first reading under the ledger on this day with a state at or
+        # above its total, or a lower ledger total (a breaker left the
+        # panel) — keep the current state.
         self._ledger_ref = value
         self._last_date = day
 
@@ -2269,6 +2278,14 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
         # caught up to. The state only grows by ledger increments, so a
         # restored state (also one from before the ledger existed) never drops.
         self._ledger_ref: float | None = None
+        # LDATA consumption, while the sensor is not following the ledger
+        # (the panel is still on the lifetime counter path): the ledger
+        # lifetime at the last time this sensor's state moved. The ledger
+        # books every hourly delta from the start, while the counter path
+        # reads them as counters and can leave the state frozen. When the
+        # sensor starts following the ledger it adds what was booked since
+        # (see _update_hourly), so the hours before the switch are not lost.
+        self._ledger_mark: float | None = None
 
     @property
     def available(self) -> bool:
@@ -2281,6 +2298,8 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
         attributes = super().extra_state_attributes
         if self._ledger_ref is not None:
             attributes["ledger_ref"] = self._ledger_ref
+        if self._ledger_mark is not None:
+            attributes["ledger_mark"] = self._ledger_mark
         return attributes
 
     async def async_added_to_hass(self) -> None:
@@ -2299,6 +2318,13 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
                 self._ledger_ref = float((last_state.attributes or {})["ledger_ref"])
             except (KeyError, ValueError, TypeError):
                 self._ledger_ref = None
+            # Not following the ledger yet: how far it had booked when the
+            # state last moved (see _ledger_mark).
+            try:
+                mark = float((last_state.attributes or {})["ledger_mark"])
+            except (KeyError, ValueError, TypeError):
+                mark = None
+            self._ledger_mark = mark if self._ledger_ref is None else None
             # The state follows the ledger by exact increments: restore it
             # unrounded (see _restored_ledger_state). A state saved before
             # this version keeps the recorded value.
@@ -2337,13 +2363,46 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
         if self._ledger_ref is None or total < self._ledger_ref:
             # First reading under the ledger (an upgrade keeps its restored,
             # possibly inflated or frozen, value) or a reset ledger: continue
-            # from the current state without a jump in either direction.
+            # from the current state, without a drop in either direction.
             if self._state is None:
                 self._state = total
+            elif self._ledger_ref is None and self._ledger_mark is not None and total > self._ledger_mark:
+                # The ledger booked these hours while the panel was still on
+                # the counter path and the state did not follow: add them.
+                credit = total - self._ledger_mark
+                _LOGGER.info(
+                    "%s now follows the energy ledger: adding the %.3f kWh it booked since "
+                    "this sensor last moved (%s -> %s kWh)",
+                    self.entity_id, credit, self._state, self._state + credit,
+                )
+                self._state += credit
         else:
             self._state = (self._state or 0.0) + (total - self._ledger_ref)
         self._ledger_ref = total
+        self._ledger_mark = None
         self.async_write_ha_state()
+
+    def _ledger_total(self) -> float | None:
+        """Return the ledger lifetime of this LDATA breaker (0.0 before its first booking), else None."""
+        if self.entity_description.key != "consumption":
+            return None
+        service = getattr(self.coordinator, "_service", None)
+        if service is None or not service.panel_is_ldata(self.breaker_data.get("panel_id")):
+            return None
+        total = service.energy_ledger.lifetime(_ledger_key(self.breaker_data))
+        return 0.0 if total is None else total
+
+    def _note_state_progress(self, before: float | None) -> None:
+        """While not following the ledger, remember how far the ledger had booked (see _ledger_mark).
+
+        Set when the state moved and, for a sensor that has not noted it yet
+        (first update, restart), now: what the ledger books from here on is
+        what the state may be missing when the panel switches.
+        """
+        if self._ledger_ref is not None:
+            return
+        if self._ledger_mark is None or self._state != before:
+            self._ledger_mark = self._ledger_total()
 
     def _use_pxt_mode(self) -> bool:
         """Return True if this panel has no hw counters and we should integrate power×time."""
@@ -2452,6 +2511,12 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
     @callback
     def _state_update(self):
         """Call when the coordinator has an update."""
+        before = self._state
+        self._update_from_source()
+        self._note_state_progress(before)
+
+    def _update_from_source(self) -> None:
+        """Update from the ledger, the lifetime counter or power×time."""
         try:
             if breakers := self.coordinator.data.get("breakers"):
                 if new_data := breakers.get(self.breaker_data["id"]):

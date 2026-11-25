@@ -1887,6 +1887,7 @@ def _hourly_service(ledger: LDATAEnergyLedger, hourly: bool = True):
     return SimpleNamespace(
         energy_ledger=ledger,
         panel_uses_hourly_energy=lambda panel_id: hourly,
+        panel_is_ldata=lambda panel_id: hourly,
         panel_has_hw_counters=lambda panel_id: False,
     )
 

@@ -314,7 +314,7 @@ def test_dau_detection_ignores_values_while_the_panel_is_offline(clock) -> None:
     assert service.panel_uses_hourly_energy(PANEL) is False
 
 
-def test_switch_keeps_lifetime_and_daily_continuous(clock) -> None:
+def test_switch_adds_the_booked_hours_and_keeps_lifetime_and_daily_continuous(clock) -> None:
     rng = random.Random(116)
     service = _dau_service(clock)
     lifetime, daily = _sensors(service, "b2")
@@ -330,9 +330,19 @@ def test_switch_keeps_lifetime_and_daily_continuous(clock) -> None:
     # The coordinator persists the ledger (sensors read the saved copy).
     service.energy_ledger.mark_saved(service.energy_ledger.take_unsaved())
     clock.value += 60
+    mark = lifetime._ledger_mark
+    # The counter path dates the daily sensor with the real clock, which the
+    # test's clock does not move.
+    daily._last_date = datetime.date(2026, 10, 14)
     _update(lifetime, daily)
-    # The first update on the ledger keeps both states.
-    assert (lifetime._state, daily._state) == before
+    # The first update on the ledger drops nothing and adds what the ledger
+    # booked since the lifetime sensor's state last moved (the energy of the
+    # hours before the switch, which the counter path did not follow), and
+    # takes the day's ledger total if the daily sensor missed some of it.
+    credit = service.energy_ledger.lifetime("b2") - mark
+    assert lifetime._state == pytest.approx(before[0] + credit)
+    day = datetime.date(2026, 10, 14)
+    assert daily._state == pytest.approx(max(before[1], service.energy_ledger.daily("b2", day)))
     at_switch = (lifetime._state, daily._state)
     assert lifetime._ledger_ref == pytest.approx(service.energy_ledger.lifetime("b2"))
 
