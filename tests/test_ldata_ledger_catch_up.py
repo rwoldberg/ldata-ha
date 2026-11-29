@@ -236,6 +236,51 @@ def test_a_restart_before_the_switch_keeps_the_mark(sensor_clock, monkeypatch) -
     assert restarted._state == pytest.approx(21.25)
 
 
+def test_a_state_recorded_as_unknown_keeps_the_first_updates_reference(sensor_clock, monkeypatch) -> None:  # noqa: F811
+    """The first update runs before the restore; an unknown state has nothing to restore."""
+    ledger = LDATAEnergyLedger()
+    mode = {"hourly": True}
+    _book(ledger, 10, 1.0)
+    entity = _lifetime(ledger, mode)
+    entity.hass = MagicMock()
+    sensor_clock.value = _ts(14, 10, 5)
+    entity._state_update()
+    assert (entity._state, entity._ledger_ref) == (pytest.approx(1.0), pytest.approx(1.0))
+
+    state = State("sensor.tech_energy", "unknown", {"ledger_ref": 0.2, "ledger_mark": 0.1})
+    monkeypatch.setattr(CoordinatorEntity, "async_added_to_hass", AsyncMock())
+    entity.async_get_last_state = AsyncMock(return_value=state)
+    entity.async_get_last_extra_data = AsyncMock(return_value=None)
+    asyncio.run(entity.async_added_to_hass())
+    assert entity._ledger_ref == pytest.approx(1.0)
+    assert entity._ledger_mark is None
+
+    _book(ledger, 11, 0.5)
+    sensor_clock.value = _ts(14, 11, 5)
+    entity._state_update()
+    # Only the new hour; a stale reference of 0.2 would add 1.3.
+    assert entity._state == pytest.approx(1.5)
+
+
+def test_a_state_recorded_as_unknown_keeps_the_stored_mark(sensor_clock, monkeypatch) -> None:  # noqa: F811
+    """Not following the ledger, the first update before the restore did not take a mark (panel not known yet)."""
+    ledger = LDATAEnergyLedger()
+    mode = {"hourly": False}
+    entity = _lifetime(ledger, mode, ldata=False)
+    entity.hass = MagicMock()
+    _frozen_state_on_the_counter_path(entity)
+    sensor_clock.value = _ts(14, 9, 10)
+    entity._state_update()
+    assert entity._ledger_mark is None
+
+    state = State("sensor.tech_energy", "unknown", {"ledger_mark": 5.0})
+    monkeypatch.setattr(CoordinatorEntity, "async_added_to_hass", AsyncMock())
+    entity.async_get_last_state = AsyncMock(return_value=state)
+    entity.async_get_last_extra_data = AsyncMock(return_value=None)
+    asyncio.run(entity.async_added_to_hass())
+    assert entity._ledger_mark == 5.0
+
+
 # ── Daily sensor ───────────────────────────────────────────────────────
 
 

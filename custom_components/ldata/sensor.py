@@ -2307,9 +2307,21 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
         await super().async_added_to_hass()
         if last_state := await self.async_get_last_state():
             try:
-                self._state = float(last_state.state)
+                restored = float(last_state.state)
+            except (ValueError, TypeError):
+                # Recorded as unknown: the first update's state and reference
+                # belong together, keep them. Not following the ledger, a
+                # stored mark is still older than the first update's.
+                if self._ledger_ref is None:
+                    try:
+                        self._ledger_mark = float((last_state.attributes or {})["ledger_mark"])
+                    except (KeyError, ValueError, TypeError):
+                        pass
+                return
+            self._state = restored
+            try:
                 self._last_accepted_ts = last_state.last_updated.timestamp()
-            except (ValueError, TypeError, AttributeError):
+            except AttributeError:
                 pass
             # The first update above ran before the restore (its state is not
             # written yet). Without a stored reference (first start with the

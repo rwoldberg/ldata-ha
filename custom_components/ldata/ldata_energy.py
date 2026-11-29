@@ -96,6 +96,7 @@ import datetime
 import logging
 import math
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -223,6 +224,11 @@ DELTA_DROP_RATIO = 0.5
 # one such hour (two if the poll straddles the hour); a false switch would
 # take repeated resets in three different hours.
 DELTA_EVIDENCE_HOURS = 3
+# How long a drop and an hour of evidence count (see HourlyDeltaDetector).
+# Evidence is kept across restarts, so without a limit resets months apart
+# would add up to a switch. A DAU shows its evidence within a day once loads
+# cycle.
+DELTA_EVIDENCE_KEEP_SECS = 7 * 24 * 3600
 
 # Panel tracking modes stored in the ledger (see LDATAEnergyLedger.panel_mode).
 PANEL_MODES = (ENERGY_TRACKING_HOURLY, ENERGY_TRACKING_COUNTER)
@@ -318,19 +324,26 @@ class HourlyDeltaDetector:
     zeros). An hour is evidence when a leg drops for the second time or
     later, or legs of two or more breakers drop in it: a reset explains
     neither (one drop per leg, one hour per hub). The panel is reported as
-    hourly once DELTA_EVIDENCE_HOURS hours are. Evidence is kept in memory
-    only; the decision is persisted by the ledger
-    (LDATAEnergyLedger.set_panel_mode).
+    hourly once DELTA_EVIDENCE_HOURS hours are. Drops and evidence older
+    than DELTA_EVIDENCE_KEEP_SECS no longer count. The ledger stores the
+    drops and the evidence (``as_dict``/``load``), so a restart before the
+    switch does not start the count over; the last values are not stored,
+    as values from before a restart may be hours old. The decision itself is
+    persisted by the ledger (LDATAEnergyLedger.set_panel_mode), which then
+    drops the panel's evidence (``forget``).
     """
 
     def __init__(self) -> None:
         """Start without evidence."""
         self._last: dict[tuple[str, str, str], float] = {}
-        self._dropped: set[tuple[str, str]] = set()
+        # Per breaker leg with a first drop: its panel and the hour of the drop.
+        self._dropped: dict[tuple[str, str], tuple[str, int]] = {}
         # Per panel: the breakers with a first drop, per hour.
         self._first_drops: dict[str, dict[int, set[str]]] = {}
         self._hours: dict[str, set[int]] = {}
         self._lock = threading.Lock()
+        # Set when the drops or the evidence changed (see take_changed).
+        self._changed = False
 
     def observe(
         self, panel_id: str, key: str, values: dict[str, Any], source: str, received: float
@@ -338,6 +351,7 @@ class HourlyDeltaDetector:
         """Note a breaker's energy values; return True if the panel reports hourly deltas."""
         hour = hour_start(received)
         with self._lock:
+            self._expire_locked(hour)
             evidence = self._hours.setdefault(panel_id, set())
             for leg, raw in values.items():
                 value = _number(raw)
@@ -348,22 +362,129 @@ class HourlyDeltaDetector:
                 if previous is None or value >= previous * DELTA_DROP_RATIO:
                     continue
                 if (key, leg) in self._dropped:
-                    evidence.add(hour)
+                    if hour not in evidence:
+                        evidence.add(hour)
+                        self._changed = True
+                    # Its latest drop: it counts for DELTA_EVIDENCE_KEEP_SECS from now.
+                    if self._dropped[(key, leg)] != (panel_id, hour):
+                        self._dropped[(key, leg)] = (panel_id, hour)
+                        self._changed = True
                     continue
-                self._dropped.add((key, leg))
+                self._dropped[(key, leg)] = (panel_id, hour)
+                self._changed = True
                 first = self._first_drops.setdefault(panel_id, {})
                 for old in [h for h in first if h != hour]:
                     del first[old]
                 breakers = first.setdefault(hour, set())
                 breakers.add(key)
-                if len(breakers) >= 2:
+                if len(breakers) >= 2 and hour not in evidence:
                     evidence.add(hour)
             return len(evidence) >= DELTA_EVIDENCE_HOURS
+
+    def _expire_locked(self, hour: int) -> None:
+        """Drop the drops and evidence older than DELTA_EVIDENCE_KEEP_SECS.
+
+        Also those more than DELTA_EVIDENCE_KEEP_SECS after ``hour``,
+        recorded while the clock ran far ahead, which would otherwise count
+        until the clock reaches them. Closer ones are kept: values arrive out
+        of order (a REST listing behind the WebSocket), and a host without a
+        real-time clock can start behind until NTP sets it, which would
+        otherwise delete real evidence.
+        """
+        oldest = hour - DELTA_EVIDENCE_KEEP_SECS
+        latest = hour + DELTA_EVIDENCE_KEEP_SECS
+
+        def expired(h: int) -> bool:
+            return h < oldest or h > latest
+
+        for leg_key, (_panel, dropped) in list(self._dropped.items()):
+            if expired(dropped):
+                del self._dropped[leg_key]
+                self._changed = True
+        for hours in self._hours.values():
+            if old := {h for h in hours if expired(h)}:
+                hours -= old
+                self._changed = True
+        for first in self._first_drops.values():
+            for old_hour in [h for h in first if expired(h)]:
+                del first[old_hour]
+                self._changed = True
+
+    def expire(self, now: float) -> None:
+        """Drop the drops and evidence that no longer count at ``now`` (see _expire_locked)."""
+        with self._lock:
+            self._expire_locked(hour_start(now))
 
     def evidence_hours(self, panel_id: str) -> int:
         """Return the number of hours with evidence seen for the panel."""
         with self._lock:
             return len(self._hours.get(panel_id, ()))
+
+    def forget(self, panel_id: str) -> bool:
+        """Drop a panel's drops and evidence (its mode is decided); return True if there were any."""
+        with self._lock:
+            if not (self._dropped or self._hours or self._first_drops):
+                return False
+            dropped = [k for k, (panel, _hour) in self._dropped.items() if panel == panel_id]
+            for leg_key in dropped:
+                del self._dropped[leg_key]
+            hours = self._hours.pop(panel_id, None)
+            first = self._first_drops.pop(panel_id, None)
+            return bool(dropped or hours or first)
+
+    def take_changed(self) -> bool:
+        """Return True if the drops or the evidence changed since the last call."""
+        with self._lock:
+            changed, self._changed = self._changed, False
+            return changed
+
+    def as_dict(self) -> dict:
+        """Return the drops and the evidence, JSON-serialisable."""
+        with self._lock:
+            dropped: dict[str, dict[str, dict[str, int]]] = {}
+            for (key, leg), (panel_id, hour) in self._dropped.items():
+                dropped.setdefault(panel_id, {}).setdefault(key, {})[leg] = hour
+            return {
+                "dropped": dropped,
+                "first_drops": {
+                    panel_id: {str(hour): sorted(keys) for hour, keys in first.items()}
+                    for panel_id, first in self._first_drops.items()
+                    if first
+                },
+                "hours": {panel_id: sorted(hours) for panel_id, hours in self._hours.items() if hours},
+            }
+
+    def load(self, data: Any) -> None:
+        """Load a dict produced by ``as_dict``. Invalid entries are dropped."""
+        data = data if isinstance(data, dict) else {}
+        dropped: dict[tuple[str, str], tuple[str, int]] = {}
+        stored = data.get("dropped")
+        for panel_id, breakers in (stored if isinstance(stored, dict) else {}).items():
+            for key, legs in (breakers if isinstance(breakers, dict) else {}).items():
+                for leg, hour in (legs if isinstance(legs, dict) else {}).items():
+                    if leg in LEGS and _hour(hour) is not None:
+                        dropped[(str(key), leg)] = (str(panel_id), hour)
+        first_drops: dict[str, dict[int, set[str]]] = {}
+        stored = data.get("first_drops")
+        for panel_id, first in (stored if isinstance(stored, dict) else {}).items():
+            for hour, keys in (first if isinstance(first, dict) else {}).items():
+                try:
+                    hour = int(hour)
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(keys, list):
+                    first_drops.setdefault(str(panel_id), {})[hour] = {str(k) for k in keys}
+        hours: dict[str, set[int]] = {}
+        stored = data.get("hours")
+        for panel_id, panel_hours in (stored if isinstance(stored, dict) else {}).items():
+            if isinstance(panel_hours, list):
+                hours[str(panel_id)] = {h for h in panel_hours if _hour(h) is not None}
+        with self._lock:
+            self._dropped = dropped
+            self._first_drops = first_drops
+            self._hours = hours
+            self._last = {}
+            self._changed = False
 
 
 def _migrated_complete_until(state: dict) -> int | None:
@@ -404,6 +525,9 @@ class LDATAEnergyLedger:
         # Breakers of a ledger stored before panel modes existed (see
         # booked_before_modes).
         self._premode_keys: frozenset[str] = frozenset()
+        # Evidence that undecided panels report hourly deltas, stored with
+        # the ledger so a restart does not start the count over.
+        self.delta_detector = HourlyDeltaDetector()
 
     # ── Persistence ────────────────────────────────────────────────────
 
@@ -484,6 +608,16 @@ class LDATAEnergyLedger:
             self._panel_modes = modes
             self._premode_keys = premode
             self.dirty = settled
+        detector = data.get("delta_detector") if isinstance(data, dict) else None
+        self.delta_detector.load(detector)
+        # Expired here too: observe, which expires them otherwise, sees only
+        # undecided panels in Auto.
+        self.delta_detector.expire(time.time())
+        forgotten = [self.delta_detector.forget(panel_id) for panel_id in modes]
+        if self.delta_detector.take_changed() or any(forgotten):
+            # Evidence of a decided panel stored before the decision, or expired.
+            with self._lock:
+                self.dirty = True
 
     def as_dict(self) -> dict:
         """Return a JSON-serialisable copy of the ledger."""
@@ -516,6 +650,7 @@ class LDATAEnergyLedger:
     def _as_dict_locked(self) -> dict:
         return {
             "panel_modes": dict(self._panel_modes),
+            "delta_detector": self.delta_detector.as_dict(),
             "breakers": {
                 key: {
                     "legs": {leg: dict(state) for leg, state in record["legs"].items()},
@@ -540,8 +675,33 @@ class LDATAEnergyLedger:
             if self._panel_modes.get(panel_id) == mode:
                 return False
             self._panel_modes[panel_id] = mode
+            # Under the ledger lock, so no save stores the mode with the
+            # evidence it makes void.
+            self.delta_detector.forget(panel_id)
             self.dirty = True
-            return True
+        return True
+
+    def forget_evidence(self, panel_id: str) -> None:
+        """Drop a panel's delta-detector evidence (its mode is set by the option); save if there was any."""
+        if self.delta_detector.forget(panel_id):
+            with self._lock:
+                self.dirty = True
+
+    def observe_deltas(
+        self, panel_id: str, key: str, values: dict[str, Any], source: str, received: float
+    ) -> bool:
+        """Feed the delta detector (see HourlyDeltaDetector.observe); save the ledger when its evidence changed.
+
+        Under the ledger lock, so a panel decided meanwhile (see
+        set_panel_mode) gets no evidence back. Returns False for it.
+        """
+        with self._lock:
+            if self._panel_modes.get(panel_id) is not None:
+                return False
+            hourly = self.delta_detector.observe(panel_id, key, values, source, received)
+            if self.delta_detector.take_changed():
+                self.dirty = True
+            return hourly
 
     def booked_before_modes(self, key: str) -> bool:
         """Return True if the breaker is in a ledger stored before panel modes existed.

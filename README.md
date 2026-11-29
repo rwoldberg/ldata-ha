@@ -418,8 +418,9 @@ Addon is auto reloading on submit.
 
 - Energy Tracking Mode (LDATA panels only, default Auto)
   - LDATA hubs report breaker energy in one of two ways: some (seen on a DAU) send the kWh used in the last hour, with now and then the lifetime total; others send a lifetime counter.
-  - Auto: a panel uses its lifetime counters until its values show they are hourly deltas (they drop again and again, which a lifetime counter never does, in 3 different hours; usually within the first few hours). From then on its consumption energy comes from an hourly ledger that also fills missed hours from the Leviton energy history. The Lifetime and Daily sensors continue from where they were, and add the energy the ledger booked in the hours before the switch that they had not followed. The result is remembered across restarts and shown in the diagnostics (`energy_tracking`).
+  - Auto: a panel uses its lifetime counters until its values show they are hourly deltas (they drop again and again, which a lifetime counter never does, in 3 different hours). This can take most of a day: a quiet panel shows no drops, so it takes loads switching on and off. Drops seen so far are kept across restarts and count for 7 days. From then on its consumption energy comes from an hourly ledger that also fills missed hours from the Leviton energy history. The Lifetime and Daily sensors continue from where they were, and add the energy the ledger booked in the hours before the switch that they had not followed. The result is remembered across restarts and shown in the diagnostics (`energy_tracking`).
   - Hourly deltas: always use the hourly ledger. Lifetime counter: never use it (the behaviour before the ledger existed).
+  - On a DAU, or another hub you know sends hourly deltas, choose Hourly deltas to skip the wait.
   - WHEM panels ignore this setting.
 
 - Log General Integration Errors

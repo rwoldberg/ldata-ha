@@ -234,7 +234,7 @@ def test_new_breaker_counter_below_the_hourly_bound_stays_on_the_counter_path(cl
 
     assert used == pytest.approx(48.0)
     assert service.energy_ledger.panel_mode(PANEL) is None
-    assert service._delta_detector.evidence_hours(PANEL) == 0
+    assert service.energy_ledger.delta_detector.evidence_hours(PANEL) == 0
     # The lifetime sensor follows the hardware counter: 48 kWh, not 85.
     assert lifetime._state - start_state == pytest.approx(48.0, abs=0.1)
     assert lifetime._ledger_ref is None
@@ -294,7 +294,8 @@ def test_dau_like_deltas_switch_the_panel_within_hours(clock) -> None:
     # Three evidence hours; the first burst has nothing to compare with, so
     # the earliest switch is at the 4th burst.
     assert switched_at is not None and 4 <= switched_at - 10 + 1 <= 8
-    assert service._delta_detector.evidence_hours(PANEL) == DELTA_EVIDENCE_HOURS
+    # The decided panel's evidence is dropped (it is stored with the ledger).
+    assert service.energy_ledger.delta_detector.evidence_hours(PANEL) == 0
     assert service.panel_has_hw_counters(PANEL) is False
     assert service.energy_ledger.panel_mode(PANEL) == "hourly"
     assert service.energy_ledger.dirty is True
@@ -310,7 +311,7 @@ def test_dau_detection_ignores_values_while_the_panel_is_offline(clock) -> None:
     service.status_data["panels"][0]["connected"] = False
     for hour in range(10, 22):
         _dau_hour(service, clock, rng, 14, hour)
-    assert service._delta_detector.evidence_hours(PANEL) == 0
+    assert service.energy_ledger.delta_detector.evidence_hours(PANEL) == 0
     assert service.panel_uses_hourly_energy(PANEL) is False
 
 
@@ -378,7 +379,7 @@ def test_detected_mode_survives_a_restart(clock) -> None:
 
     assert service.panel_uses_hourly_energy(PANEL) is True
     assert service.panel_has_hw_counters(PANEL) is False
-    assert service._delta_detector.evidence_hours(PANEL) == 0
+    assert service.energy_ledger.delta_detector.evidence_hours(PANEL) == 0
 
 
 def test_undecided_panel_restarts_undecided(clock) -> None:
@@ -457,7 +458,7 @@ def test_option_counter_never_uses_the_ledger(clock) -> None:
     assert service.panel_uses_hourly_energy(PANEL) is False
     # Nothing is booked or detected.
     assert service.energy_ledger.as_dict()["breakers"] == booked
-    assert service._delta_detector.evidence_hours(PANEL) == 0
+    assert service.energy_ledger.delta_detector.evidence_hours(PANEL) == 0
     clock.value += 600
     assert service.needs_ldata_energy_recovery() is False
     # The detected mode is kept for when the option goes back to auto.
