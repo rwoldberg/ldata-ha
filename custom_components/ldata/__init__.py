@@ -149,6 +149,8 @@ async def _async_reset_energy_baseline(hass: HomeAssistant, data) -> None:
     if new_value is not None:
         target_entity._state = new_value
         target_entity._accept_next_value = False
+        if hasattr(target_entity, "_ledger_anchor"):
+            target_entity._ledger_anchor = None
         if hasattr(target_entity, "_consecutive_decrease"):
             target_entity._consecutive_decrease = 0
         if hasattr(target_entity, "_monotonic_reject_since"):
@@ -182,6 +184,8 @@ def _reset_energy_entity(entity, entity_id: str) -> str:
     is_daily = hasattr(entity, "_midnight_baseline")
 
     entity._accept_next_value = True
+    if hasattr(entity, "_ledger_anchor"):
+        entity._ledger_anchor = None
     if hasattr(entity, "_consecutive_decrease"):
         entity._consecutive_decrease = 0
     if hasattr(entity, "_consecutive_none"):

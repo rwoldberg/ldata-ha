@@ -3445,9 +3445,13 @@ class LDATAService:
                 f"Reloading the integration re-checks it."
             )
 
-    def panel_is_ldata(self, panel_id: str | None) -> bool:
-        """Return True if the panel is an LDATA hub (its energy can come from the ledger)."""
-        return panel_id in self._ldata_panel_ids
+    def panel_ledger_pending(self, panel_id: str | None) -> bool:
+        """Return True while auto detection may still move the panel to the ledger."""
+        return (
+            panel_id in self._ldata_panel_ids
+            and self._energy_tracking_option() == ENERGY_TRACKING_AUTO
+            and self.energy_ledger.panel_mode(panel_id) is None
+        )
 
     def panel_uses_hourly_energy(self, panel_id: str) -> bool:
         """Return True if consumption energy for this panel comes from energy_ledger.

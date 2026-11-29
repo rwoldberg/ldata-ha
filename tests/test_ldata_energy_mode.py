@@ -331,16 +331,17 @@ def test_switch_adds_the_booked_hours_and_keeps_lifetime_and_daily_continuous(cl
     # The coordinator persists the ledger (sensors read the saved copy).
     service.energy_ledger.mark_saved(service.energy_ledger.take_unsaved())
     clock.value += 60
-    mark = lifetime._ledger_mark
+    start_total, start_state = lifetime._ledger_anchor
     # The counter path dates the daily sensor with the real clock, which the
     # test's clock does not move.
     daily._last_date = datetime.date(2026, 10, 14)
     _update(lifetime, daily)
     # The first update on the ledger drops nothing and adds what the ledger
-    # booked since the lifetime sensor's state last moved (the energy of the
-    # hours before the switch, which the counter path did not follow), and
-    # takes the day's ledger total if the daily sensor missed some of it.
-    credit = service.energy_ledger.lifetime("b2") - mark
+    # booked while the panel was undecided that the lifetime sensor had not
+    # counted (the counter path did not follow those hours), and takes the
+    # day's ledger total if the daily sensor missed some of it.
+    booked = service.energy_ledger.lifetime("b2") - start_total
+    credit = max(0.0, booked - max(0.0, before[0] - start_state))
     assert lifetime._state == pytest.approx(before[0] + credit)
     day = datetime.date(2026, 10, 14)
     assert daily._state == pytest.approx(max(before[1], service.energy_ledger.daily("b2", day)))
