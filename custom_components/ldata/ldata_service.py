@@ -36,6 +36,7 @@ from .ldata_energy import (
     HOUR_SECS,
     PANEL_RECONNECT_SETTLE_SECS,
     REST_SETTLE_SECS,
+    HourlyDeltaDetector,
     LDATAEnergyLedger,
     delta_hour,
     hour_start,
@@ -420,6 +421,8 @@ class LDATAService:
         # Lifetime/daily energy for LDATA breakers. Loaded and saved by the
         # coordinator.
         self.energy_ledger = LDATAEnergyLedger()
+        # Evidence that a panel's values are hourly deltas (auto mode).
+        self._delta_detector = HourlyDeltaDetector()
         # Hour (delta_hour) for which the listing was last read to recover
         # missed hourly bursts — at most one read per hour.
         self._energy_recovery_hour: int | None = None
@@ -1967,9 +1970,6 @@ class LDATAService:
         the ledger changed.
         """
         if self._energy_tracking_option() == ENERGY_TRACKING_COUNTER:
-            # Evidence collected in Auto no longer counts (see _detect_hourly_deltas).
-            if panel_id := breaker.get("panel_id"):
-                self.energy_ledger.forget_evidence(panel_id)
             return False
         values = {}
         if "energyConsumption" in raw:
@@ -2018,13 +2018,13 @@ class LDATAService:
         offline or just back online are not used: the hub then uploads
         older values.
         """
-        if not panel_id or self.energy_ledger.panel_mode(panel_id) is not None:
+        if (
+            not panel_id
+            or self._energy_tracking_option() != ENERGY_TRACKING_AUTO
+            or self.energy_ledger.panel_mode(panel_id) is not None
+        ):
             return
-        if self._energy_tracking_option() != ENERGY_TRACKING_AUTO:
-            # Hourly deltas: the evidence is kept for a return to Auto
-            # (Lifetime counter drops it, see _apply_ldata_energy).
-            return
-        if self.energy_ledger.observe_deltas(panel_id, key, values, source, received):
+        if self._delta_detector.observe(panel_id, key, values, source, received):
             self._switch_panel_to_hourly(
                 panel_id,
                 f"its energyConsumption values dropped repeatedly in {DELTA_EVIDENCE_HOURS} different "

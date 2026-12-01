@@ -12,6 +12,7 @@ from custom_components.ldata import ldata_service, sensor
 from custom_components.ldata.const import ENERGY_TRACKING_MODE
 from custom_components.ldata.ldata_energy import (
     DELTA_EVIDENCE_HOURS,
+    DELTA_EVIDENCE_KEEP_SECS,
     HourlyDeltaDetector,
     LDATAEnergyLedger,
     hourly_bound_kwh,
@@ -206,6 +207,86 @@ def test_a_hub_reset_is_at_most_one_hour_of_evidence() -> None:
     assert detector.evidence_hours(PANEL) == 1
 
 
+def test_drops_more_than_a_week_apart_do_not_add_up() -> None:
+    # Transients on a lifetime counter, a week and more apart.
+    detector = HourlyDeltaDetector()
+    start = _ts(1, 0)
+    for week in range(6):
+        when = start + week * (DELTA_EVIDENCE_KEEP_SECS + 3600)
+        for key in "ab":
+            detector.observe(PANEL, key, {"1": 300.0 + week}, "WS", when)
+            assert detector.observe(PANEL, key, {"1": 0.04}, "WS", when + 600) is False
+            detector.observe(PANEL, key, {"1": 300.1 + week}, "WS", when + 1200)
+        # Each week's drops are one hour of evidence; the older ones expired.
+        assert detector.evidence_hours(PANEL) == 1
+
+
+def test_evidence_within_a_week_adds_up() -> None:
+    detector = HourlyDeltaDetector()
+    start = _ts(1, 0)
+    results = []
+    for day in range(4):
+        when = start + day * 2 * 86400
+        detector.observe(PANEL, "b", {"1": 0.4}, "WS", when)
+        results.append(detector.observe(PANEL, "b", {"1": 0.1}, "WS", when + 3600))
+    # The first drop is not evidence; the next three, within 7 days of each other, are.
+    assert results == [False, False, False, True]
+
+
+def test_a_legs_latest_drop_counts_for_a_week() -> None:
+    # Drops on days 0, 5 and 10: day 10 repeats the day-5 drop, which is
+    # within a week, though the first drop on day 0 is not.
+    detector = HourlyDeltaDetector()
+    start = _ts(1, 0)
+    for day in (0, 5, 10):
+        when = start + day * 86400
+        detector.observe(PANEL, "b", {"1": 0.4}, "WS", when)
+        detector.observe(PANEL, "b", {"1": 0.1}, "WS", when + 3600)
+    assert detector.evidence_hours(PANEL) == 2
+
+
+def test_a_drop_more_than_a_week_after_the_last_is_a_first_drop() -> None:
+    detector = HourlyDeltaDetector()
+    start = _ts(1, 0)
+    for when in (start, start + DELTA_EVIDENCE_KEEP_SECS + 2 * 3600):
+        detector.observe(PANEL, "b", {"1": 0.4}, "WS", when)
+        detector.observe(PANEL, "b", {"1": 0.1}, "WS", when + 3600)
+    assert detector.evidence_hours(PANEL) == 0
+    # Within the week of that drop, the next one is a repeat.
+    when = start + DELTA_EVIDENCE_KEEP_SECS + 5 * 3600
+    detector.observe(PANEL, "b", {"1": 0.4}, "WS", when)
+    detector.observe(PANEL, "b", {"1": 0.1}, "WS", when + 3600)
+    assert detector.evidence_hours(PANEL) == 1
+
+
+def test_an_out_of_order_drop_keeps_the_latest_drop_hour() -> None:
+    detector = HourlyDeltaDetector()
+    start = _ts(1, 0)
+    detector.observe(PANEL, "b", {"1": 0.4}, "WS", start)
+    detector.observe(PANEL, "b", {"1": 0.1}, "WS", start + 5 * 86400)
+    # A listing value from 4 days earlier, a repeat drop.
+    detector.observe(PANEL, "b", {"1": 0.4}, "REST", start)
+    detector.observe(PANEL, "b", {"1": 0.1}, "REST", start + 86400)
+    assert detector.evidence_hours(PANEL) == 1
+    # 10 days after the start: within a week of the day-5 drop, so a repeat
+    # (the day-1 evidence hour has expired). Kept at day 1, the leg's drop
+    # would have expired too and this would be a first drop.
+    detector.observe(PANEL, "b", {"1": 0.4}, "WS", start + 10 * 86400)
+    detector.observe(PANEL, "b", {"1": 0.1}, "WS", start + 10 * 86400 + 3600)
+    assert detector.evidence_hours(PANEL) == 1
+
+
+def test_evidence_far_ahead_of_the_clock_expires() -> None:
+    # Recorded while the clock ran a year ahead, then the clock is corrected.
+    detector = HourlyDeltaDetector()
+    ahead = _ts(14, 0) + 365 * 86400
+    for hour, value in enumerate([0.4, 0.1, 0.5, 0.1]):
+        detector.observe(PANEL, "b", {"1": value}, "WS", ahead + hour * 3600)
+    assert detector.evidence_hours(PANEL) == 1
+    detector.observe(PANEL, "b", {"1": 0.5}, "WS", _ts(14, 0))
+    assert detector.evidence_hours(PANEL) == 0
+
+
 # ── Lifetime counter panels stay on the counter path ───────────────────
 
 
@@ -234,7 +315,7 @@ def test_new_breaker_counter_below_the_hourly_bound_stays_on_the_counter_path(cl
 
     assert used == pytest.approx(48.0)
     assert service.energy_ledger.panel_mode(PANEL) is None
-    assert service.energy_ledger.delta_detector.evidence_hours(PANEL) == 0
+    assert service._delta_detector.evidence_hours(PANEL) == 0
     # The lifetime sensor follows the hardware counter: 48 kWh, not 85.
     assert lifetime._state - start_state == pytest.approx(48.0, abs=0.1)
     assert lifetime._ledger_ref is None
@@ -294,8 +375,7 @@ def test_dau_like_deltas_switch_the_panel_within_hours(clock) -> None:
     # Three evidence hours; the first burst has nothing to compare with, so
     # the earliest switch is at the 4th burst.
     assert switched_at is not None and 4 <= switched_at - 10 + 1 <= 8
-    # The decided panel's evidence is dropped (it is stored with the ledger).
-    assert service.energy_ledger.delta_detector.evidence_hours(PANEL) == 0
+    assert service._delta_detector.evidence_hours(PANEL) == DELTA_EVIDENCE_HOURS
     assert service.panel_has_hw_counters(PANEL) is False
     assert service.energy_ledger.panel_mode(PANEL) == "hourly"
     assert service.energy_ledger.dirty is True
@@ -311,7 +391,7 @@ def test_dau_detection_ignores_values_while_the_panel_is_offline(clock) -> None:
     service.status_data["panels"][0]["connected"] = False
     for hour in range(10, 22):
         _dau_hour(service, clock, rng, 14, hour)
-    assert service.energy_ledger.delta_detector.evidence_hours(PANEL) == 0
+    assert service._delta_detector.evidence_hours(PANEL) == 0
     assert service.panel_uses_hourly_energy(PANEL) is False
 
 
@@ -380,7 +460,7 @@ def test_detected_mode_survives_a_restart(clock) -> None:
 
     assert service.panel_uses_hourly_energy(PANEL) is True
     assert service.panel_has_hw_counters(PANEL) is False
-    assert service.energy_ledger.delta_detector.evidence_hours(PANEL) == 0
+    assert service._delta_detector.evidence_hours(PANEL) == 0
 
 
 def test_undecided_panel_restarts_undecided(clock) -> None:
@@ -391,6 +471,36 @@ def test_undecided_panel_restarts_undecided(clock) -> None:
     restarted = _dau_service(clock, stored=stored)
 
     assert restarted.panel_uses_hourly_energy(PANEL) is False
+
+
+def test_a_restart_before_the_switch_starts_the_detection_over(clock) -> None:
+    rng = random.Random(7)
+    service = _dau_service(clock)
+    hour = 10
+    for _ in range(40):
+        if service._delta_detector.evidence_hours(PANEL) == DELTA_EVIDENCE_HOURS - 1:
+            break
+        _dau_hour(service, clock, rng, 14 + hour // 24, hour % 24)
+        hour += 1
+    assert service._delta_detector.evidence_hours(PANEL) == DELTA_EVIDENCE_HOURS - 1
+    assert service.energy_ledger.panel_mode(PANEL) is None
+
+    restarted = _dau_service(clock, stored=service.energy_ledger.as_dict())
+
+    # Evidence is kept in memory only: the switch takes DELTA_EVIDENCE_HOURS
+    # new evidence hours.
+    assert restarted._delta_detector.evidence_hours(PANEL) == 0
+    new_hours = 0
+    for _ in range(40):
+        before = restarted._delta_detector.evidence_hours(PANEL)
+        _dau_hour(restarted, clock, rng, 14 + hour // 24, hour % 24)
+        hour += 1
+        if restarted.panel_uses_hourly_energy(PANEL):
+            new_hours += 1
+            break
+        new_hours += restarted._delta_detector.evidence_hours(PANEL) - before
+    assert restarted.panel_uses_hourly_energy(PANEL) is True
+    assert new_hours == DELTA_EVIDENCE_HOURS
 
 
 def test_ledger_stored_before_panel_modes_stays_hourly_without_learning(clock) -> None:
@@ -459,7 +569,7 @@ def test_option_counter_never_uses_the_ledger(clock) -> None:
     assert service.panel_uses_hourly_energy(PANEL) is False
     # Nothing is booked or detected.
     assert service.energy_ledger.as_dict()["breakers"] == booked
-    assert service.energy_ledger.delta_detector.evidence_hours(PANEL) == 0
+    assert service._delta_detector.evidence_hours(PANEL) == 0
     clock.value += 600
     assert service.needs_ldata_energy_recovery() is False
     # The detected mode is kept for when the option goes back to auto.
