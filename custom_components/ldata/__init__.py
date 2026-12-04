@@ -2,6 +2,7 @@
 from __future__ import annotations
 import logging
 import re
+import time
 
 import voluptuous as vol
 
@@ -147,6 +148,9 @@ async def _async_reset_energy_baseline(hass: HomeAssistant, data) -> None:
 
     # 2. Forced state value
     if new_value is not None:
+        if hasattr(target_entity, "_last_accepted_ts"):
+            # The plausibility guard measures from the forced value.
+            target_entity._last_accepted_ts = time.time()
         target_entity._state = new_value
         target_entity._accept_next_value = False
         if hasattr(target_entity, "_ledger_anchor"):
@@ -155,6 +159,12 @@ async def _async_reset_energy_baseline(hass: HomeAssistant, data) -> None:
             target_entity._consecutive_decrease = 0
         if hasattr(target_entity, "_monotonic_reject_since"):
             target_entity._monotonic_reject_since = None
+        # A spike held for confirmation, or rejected as implausible, before
+        # the forced value is not confirmed against it.
+        if hasattr(target_entity, "_pending_state"):
+            target_entity._pending_state = None
+        if hasattr(target_entity, "_implausible_rejections"):
+            target_entity._implausible_rejections = 0
         target_entity.async_write_ha_state()
         _LOGGER.warning(
             "Reset %s: %.2f -> %.2f kWh (forced value)", entity_id, current or 0, new_value

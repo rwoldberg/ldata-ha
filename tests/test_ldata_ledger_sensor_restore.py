@@ -330,7 +330,8 @@ def test_lifetime_sensor_restart_restores_the_unrounded_state(monkeypatch) -> No
     assert restarted._state == float(state.state)
 
 
-def test_whems_lifetime_sensor_saves_no_restore_data() -> None:
+def test_whems_lifetime_sensor_saves_its_exact_state_but_no_ledger_data() -> None:
     entity = _lifetime_sensor(LDATAEnergyLedger(), hourly=False)
     entity._state = 12.3456
-    assert entity.extra_restore_state_data is None
+    data = entity.extra_restore_state_data.as_dict()
+    assert data == {"state": 12.3456}

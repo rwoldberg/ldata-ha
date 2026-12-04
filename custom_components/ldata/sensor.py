@@ -16,6 +16,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
     UnitOfElectricCurrent,
@@ -31,7 +32,9 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity, RestoredExtraData
 from homeassistant.helpers.typing import StateType
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import EnergyConverter
 
 from .const import (
     DOMAIN,
@@ -192,6 +195,23 @@ async def _restored_ledger_state(entity: RestoreEntity, ledger_ref: float) -> fl
     ):
         return float(state)
     return None
+
+
+def _recorded_kwh(state) -> float:
+    """Return a recorded energy state in kWh.
+
+    The recorder keeps the state in the display unit, which the user can
+    change (to Wh, say). Raises ValueError if it is not a number in a known
+    energy unit.
+    """
+    value = float(state.state)
+    unit = (state.attributes or {}).get(ATTR_UNIT_OF_MEASUREMENT)
+    if unit in (None, UnitOfEnergy.KILO_WATT_HOUR):
+        return value
+    try:
+        return EnergyConverter.convert(value, unit, UnitOfEnergy.KILO_WATT_HOUR)
+    except HomeAssistantError as err:
+        raise ValueError(f"unknown energy unit {unit!r}") from err
 
 
 def _ledger_key(breaker: dict) -> str:
@@ -955,7 +975,7 @@ class LDATADailyUsageSensor(_DailyEnergySensorMixin, LDATAEntity, SensorEntity, 
                 )
             else:
                 try:
-                    restored = float(last_state.state)
+                    restored = _recorded_kwh(last_state)
                     # Clamp implausible restored values (e.g. a corrupted recorder
                     # entry) to the same sanity range live updates are held to.
                     self._state = max(0.0, min(restored, MAX_DAILY_ENERGY_KWH))
@@ -1727,7 +1747,7 @@ class LDATACTDailyUsageSensor(_DailyEnergySensorMixin, LDATACTEntity, SensorEnti
                 )
             else:
                 try:
-                    restored = float(last_state.state)
+                    restored = _recorded_kwh(last_state)
                     self._state = max(0.0, min(restored, MAX_DAILY_ENERGY_KWH))
                 except (ValueError, TypeError):
                     pass
@@ -2266,9 +2286,10 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
         # Manual override: set via ldata.reset_energy_baseline service
         self._accept_next_value: bool = False
         self._consecutive_decrease: int = 0
-        # When the current state was last accepted (time.time()), restored from
-        # the previous run's last state so the plausibility check below also
-        # covers the time Home Assistant was down.
+        # When a reading was last accepted or the state last moved
+        # (time.time()): power×time, the ledger or a forced value. Restored from the previous
+        # run so the plausibility check below also covers the time Home
+        # Assistant was down.
         self._last_accepted_ts: float | None = None
         self._implausible_rejections: int = 0
         # Power×time tracking for v2 panels (hw counters unavailable)
@@ -2286,6 +2307,10 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
         # was booked since then and not counted by the state itself (see
         # _update_hourly), so the hours before the switch are not lost.
         self._ledger_anchor: tuple[float, float] | None = None
+        # Set while _state_update runs: the source update asks for a write
+        # (_write_state), and _state_update writes once at its end.
+        self._defer_writes = False
+        self._write_requested = False
 
     @property
     def available(self) -> bool:
@@ -2304,47 +2329,85 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
 
     async def async_added_to_hass(self) -> None:
         """Handle entity which is added to hass to restore state on startup."""
+        # Restore before calling super(), which runs the first update: that
+        # update then works from the restored state, ledger reference and
+        # anchor instead of from none.
+        await self._restore_state()
         await super().async_added_to_hass()
-        if last_state := await self.async_get_last_state():
-            try:
-                restored = float(last_state.state)
-            except (ValueError, TypeError):
-                # Recorded as unknown: the first update's state, reference and
-                # anchor belong together, keep them (a stored anchor's state
-                # is not this state).
-                return
-            self._state = restored
+
+    async def _restore_state(self) -> None:
+        """Restore the state, ledger reference and anchor of the previous run."""
+        if (last_state := await self.async_get_last_state()) is None:
+            return
+        try:
+            restored = _recorded_kwh(last_state)
+        except (ValueError, TypeError):
+            # Recorded as unknown: the first update sets the state and the
+            # anchor (a stored anchor's state is not this state).
+            return
+        extra = await self.async_get_last_extra_data()
+        extra_data = extra.as_dict() if extra is not None else {}
+        # The recorded state is rounded to 0.01 kWh: take the exact state
+        # saved with it if it is the same state (a state set by hand in the
+        # developer tools is not).
+        exact = extra_data.get("state")
+        exact_taken = (
+            isinstance(exact, (int, float)) and not isinstance(exact, bool)
+            and round(exact, 2) == round(restored, 2)
+        )
+        if exact_taken:
+            restored = float(exact)
+        self._state = restored
+        # When a reading was last accepted or the state last moved, for the
+        # plausibility guard. The state's last_updated also moves on writes
+        # that do neither (a startup, an anchor), so it is only the fallback
+        # for data saved before this version.
+        # Saved with the exact state: not the time of a state set by hand.
+        accepted = extra_data.get("accepted_ts") if exact_taken else None
+        if isinstance(accepted, (int, float)) and not isinstance(accepted, bool):
+            self._last_accepted_ts = float(accepted)
+        else:
             try:
                 self._last_accepted_ts = last_state.last_updated.timestamp()
             except AttributeError:
                 pass
-            # The first update above ran before the restore (its state is not
-            # written yet). Without a stored reference (first start with the
-            # ledger), the next update continues from the restored state.
-            try:
-                self._ledger_ref = float((last_state.attributes or {})["ledger_ref"])
-            except (KeyError, ValueError, TypeError):
-                self._ledger_ref = None
-            # Not following the ledger yet: where this sensor started
-            # waiting for it (see _ledger_anchor).
-            try:
-                attrs = last_state.attributes or {}
-                anchor = (float(attrs["ledger_mark"]), float(attrs["ledger_mark_state"]))
-            except (KeyError, ValueError, TypeError):
-                anchor = None
-            self._ledger_anchor = anchor if self._ledger_ref is None else None
-            # The state follows the ledger by exact increments: restore it
-            # unrounded (see _restored_ledger_state). A state saved before
-            # this version keeps the recorded value.
-            if self._ledger_ref is not None and self._state is not None:
-                exact = await _restored_ledger_state(self, self._ledger_ref)
-                if exact is not None:
-                    self._state = exact
+        # Without a stored reference (first start with the ledger), the next
+        # update continues from the restored state.
+        attrs = last_state.attributes or {}
+        try:
+            self._ledger_ref = float(attrs["ledger_ref"])
+        except (KeyError, ValueError, TypeError):
+            self._ledger_ref = None
+        # Not following the ledger yet: where this sensor started waiting
+        # for it (see _ledger_anchor). Whether the panel can still switch is
+        # checked in one place, _note_ledger_anchor: the first update, which
+        # runs right after this restore, drops a stale anchor before the
+        # switch could use it, and the next write stores the drop.
+        try:
+            anchor = (float(attrs["ledger_mark"]), float(attrs["ledger_mark_state"]))
+        except (KeyError, ValueError, TypeError):
+            anchor = None
+        self._ledger_anchor = anchor if self._ledger_ref is None else None
+        # The state follows the ledger by exact increments: restore it
+        # unrounded (see _restored_ledger_state). A state saved before this
+        # version keeps the recorded value.
+        if self._ledger_ref is not None:
+            exact = await _restored_ledger_state(self, self._ledger_ref)
+            if exact is not None:
+                self._state = exact
 
     @property
     def extra_restore_state_data(self) -> ExtraStoredData | None:
-        """Return the unrounded state of a ledger-backed lifetime sensor (see _restored_ledger_state)."""
-        return _ledger_extra_data(self._state, self._ledger_ref)
+        """Return the unrounded state of a ledger-backed lifetime sensor (see _restored_ledger_state)
+        and, for every lifetime sensor, the exact state and when a reading was last accepted or the
+        state last moved (see _restore_state)."""
+        ledger = _ledger_extra_data(self._state, self._ledger_ref)
+        data = ledger.as_dict() if ledger is not None else {}
+        if self._state is not None:
+            data["state"] = self._state
+        if self._last_accepted_ts is not None:
+            data["accepted_ts"] = self._last_accepted_ts
+        return RestoredExtraData(data) if data else None
 
     def _hourly_ledger(self):
         """Return the energy ledger if this sensor follows LDATA hourly deltas."""
@@ -2380,6 +2443,12 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
                 # that was accepted, or power×time after the counters were
                 # no longer trusted).
                 start_total, start_state = self._ledger_anchor
+                if total < start_total:
+                    # The ledger started over (its store was unreadable, or
+                    # the breaker's key changed): it has booked at least
+                    # ``total`` since, and nothing is known of the part
+                    # before. Credit that only.
+                    start_total = 0.0
                 credit = (total - start_total) - max(0.0, self._state - start_state)
                 if credit > 0:
                     _LOGGER.info(
@@ -2392,7 +2461,7 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
             self._state = (self._state or 0.0) + (total - self._ledger_ref)
         self._ledger_ref = total
         self._ledger_anchor = None
-        self.async_write_ha_state()
+        self._write_state()
 
     def _note_ledger_anchor(self) -> None:
         """Set or drop the starting point of the catch-up (see _ledger_anchor).
@@ -2405,14 +2474,28 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
         if self._ledger_ref is not None or self.entity_description.key != "consumption":
             return
         service = getattr(self.coordinator, "_service", None)
-        if service is None or not service.panel_ledger_pending(self.breaker_data.get("panel_id")):
-            # A panel just set to hourly deltas keeps it until the ledger has
-            # data for this breaker.
-            if self._hourly_ledger() is None:
-                self._ledger_anchor = None
-        elif self._ledger_anchor is None and self._state is not None:
+        if not self._catch_up_open():
+            self._ledger_anchor = None
+        elif (
+            self._ledger_anchor is None
+            and self._state is not None
+            and service is not None
+            and service.panel_ledger_pending(self.breaker_data.get("panel_id"))
+        ):
             total = service.energy_ledger.lifetime(_ledger_key(self.breaker_data))
             self._ledger_anchor = (0.0 if total is None else total, self._state)
+
+    def _catch_up_open(self) -> bool:
+        """Return True while this sensor may still switch to the ledger and add what it booked.
+
+        True while the panel is undecided in Auto mode, or already on the
+        ledger (Hourly deltas, set or detected). The caller also checks that
+        the sensor does not follow the ledger yet (no _ledger_ref).
+        """
+        service = getattr(self.coordinator, "_service", None)
+        if service is not None and service.panel_ledger_pending(self.breaker_data.get("panel_id")):
+            return True
+        return self._hourly_ledger() is not None
 
     def _use_pxt_mode(self) -> bool:
         """Return True if this panel has no hw counters and we should integrate power×time."""
@@ -2442,8 +2525,8 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
     def _is_implausible_increase(self, new_value: float, new_data: dict) -> bool:
         """Return True if the counter rose more than this breaker could have drawn.
 
-        Measured from the last accepted reading (or the restored state's
-        timestamp). A hub whose counter is not a real lifetime counter can
+        Measured from the last accepted reading or move of the state (power×time,
+        the ledger, a forced value), kept across restarts. A hub whose counter is not a real lifetime counter can
         report a lifetime-sized value that then stays stable across polls,
         which the pending-confirmation check in _check_spike_and_update would
         accept. No amount of repetition makes a rise the breaker cannot carry
@@ -2501,7 +2584,7 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
             self._last_power = current_power
             if self._state is None:
                 self._state = 0.0
-                self.async_write_ha_state()
+                self._write_state()
             return
 
         time_span = now - self._last_update_time
@@ -2516,13 +2599,58 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
         )
         self._last_update_time = now
         self._last_power = current_power
-        self.async_write_ha_state()
+        self._write_state()
 
     @callback
     def _state_update(self):
         """Call when the coordinator has an update."""
-        self._update_from_source()
-        self._note_ledger_anchor()
+        # One write per update, after the anchor is noted: the source update
+        # writes before the anchor is set or dropped, or not at all while the
+        # counter path is frozen, and the anchor must reach the restore data
+        # either way. An exception still writes what the update changed
+        # before it, and is raised as it was.
+        before = (self._state, self._ledger_ref, self._ledger_anchor)
+        self._defer_writes = True
+        self._write_requested = False
+        try:
+            self._update_from_source()
+            self._note_ledger_anchor()
+        except Exception:
+            try:
+                self._end_update(*before)
+            except Exception:  # noqa: BLE001 - the update's own error is the one to raise
+                _LOGGER.exception("%s: writing the state after a failed update failed", self.entity_id)
+            raise
+        self._end_update(*before)
+
+    def _end_update(
+        self, state: float | None, ledger_ref: float | None, anchor: tuple[float, float] | None
+    ) -> None:
+        """Note when the state moved and do the update's one write (see _state_update)."""
+        self._defer_writes = False
+        if self._state != state and self._state is not None:
+            # Power×time and the ledger move it too (the counter path stamps
+            # every reading it accepts); the plausibility guard measures from
+            # here (see _is_implausible_increase).
+            self._last_accepted_ts = time.time()
+        # The reference and the anchor go into the restore data: a change to
+        # either is written, also when the state did not move.
+        write = (
+            self._write_requested
+            or self._state != state
+            or self._ledger_ref != ledger_ref
+            or (self._ledger_ref is None and self._ledger_anchor != anchor)
+        )
+        self._write_requested = False
+        if write:
+            self.async_write_ha_state()
+
+    def _write_state(self) -> None:
+        """Write the state, or have _state_update write it once at its end."""
+        if self._defer_writes:
+            self._write_requested = True
+        else:
+            self.async_write_ha_state()
 
     def _update_from_source(self) -> None:
         """Update from the ledger, the lifetime counter or power×time."""
@@ -2566,7 +2694,7 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
                     if self._state is None:
                         self._state = new_value
                         self._last_accepted_ts = time.time()
-                        self.async_write_ha_state()
+                        self._write_state()
                         return
 
                     # Manual override: accept unconditionally after service call
@@ -2580,7 +2708,9 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
                         self._accept_next_value = False
                         self._consecutive_decrease = 0
                         self._implausible_rejections = 0
-                        self.async_write_ha_state()
+                        # A spike held before the reset is not confirmed against.
+                        self._pending_state = None
+                        self._write_state()
                         return
 
                     # Decrease guard — TOTAL_INCREASING must never go backward
@@ -2619,7 +2749,7 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
                             log_fn = _LOGGER.warning if self._implausible_rejections <= 1 else _LOGGER.debug
                             log_fn(
                                 "Ignoring implausible increase for %s: new=%s, old=%s — more than "
-                                "this breaker could have drawn since the last accepted reading "
+                                "this breaker could have drawn since the last accepted reading or change "
                                 "(use ldata.reset_energy_baseline service to accept it)",
                                 self.entity_id, new_value, self._state
                             )
@@ -2646,7 +2776,7 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
                 _LOGGER.debug("Invalid value received for %s", self.entity_id)
             return
 
-        self.async_write_ha_state()
+        self._write_state()
 
     @property
     def name_suffix(self) -> str | None:
@@ -2859,7 +2989,7 @@ class LDATAEnergyUsageSensor(LDATACTEntity, SensorEntity, RestoreEntity):
         # against the restored total.
         if last_state := await self.async_get_last_state():
             try:
-                self._state = float(last_state.state)
+                self._state = _recorded_kwh(last_state)
             except (ValueError, TypeError):
                 pass # Ignore if the stored state is invalid
         await super().async_added_to_hass()

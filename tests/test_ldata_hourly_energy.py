@@ -1951,7 +1951,8 @@ def test_lifetime_sensor_restart_picks_up_energy_booked_meanwhile(monkeypatch) -
     import asyncio
 
     asyncio.run(entity.async_added_to_hass())
-    assert entity._state == 10.0
+    # The first update runs after the restore and adds what was booked since.
+    assert entity._state == pytest.approx(10.2)
 
     entity._state_update()
     assert entity._state == pytest.approx(10.2)
@@ -3210,3 +3211,16 @@ def test_claimed_hour_with_a_missed_burst_is_filled_from_the_history(clock) -> N
     before = (OUTSIDE_COUNTER_AT - _ts(18, 22)) / 3600
     assert ledger.lifetime("outside") == pytest.approx(42.6 + 1.45 * (1 - before))
     assert not service.needs_ldata_energy_recovery()
+
+
+@pytest.mark.asyncio
+async def test_a_forced_value_clears_a_held_spike(sensor_clock) -> None:
+    """A reading close to a spike held before the forced value does not confirm it."""
+    lifetime = _lifetime_sensor(_ledger_with_today(sensor_clock))
+    lifetime._state = 120.0
+    lifetime._pending_state = 900.0
+    lifetime._implausible_rejections = 3
+    await _reset_baseline(lifetime, value=125.0)
+    assert lifetime._state == 125.0
+    assert lifetime._pending_state is None
+    assert lifetime._implausible_rejections == 0
