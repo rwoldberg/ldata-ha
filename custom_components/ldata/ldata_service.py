@@ -21,6 +21,8 @@ from .const import (
     _LEG1_POSITIONS, CONF_RESIDENCE_ID, DECORA_MODELS_ALL, ENABLE_DECORA,
     ENABLE_DECORA_DEFAULT, LOGGER_NAME, THREE_PHASE, THREE_PHASE_DEFAULT,
     CT_BANDWIDTH_SETTLE_SECS, CT_FETCH_RETRY_DELAYS,
+    FIRMWARE_RECALL_REFRESH_INTERVAL, FIRMWARE_RECALL_RETRY_INTERVAL,
+    LWHEM_FIRMWARE_MODEL,
     PANEL_STATUS_POLL_FAILURE_WARN_THRESHOLD,
     STATUS_LOCK_WAIT, STATUS_TIME_BUDGET,
     HW_COUNTER_DECREASE_TOLERANCE_KWH, HW_COUNTER_DEFAULT_RATING_A,
@@ -212,16 +214,57 @@ def _response_summary(result) -> str:
     return summary
 
 
+_RE_VERSION = re.compile(r"^\s*v?(\d+(?:\.\d+)*)")
+
+
+def _version_tuple(version: typing.Any) -> tuple[int, ...] | None:
+    """Return a dotted version as a tuple of numbers, or None if it is not one."""
+    match = _RE_VERSION.match(str(version or ""))
+    return tuple(int(part) for part in match.group(1).split(".")) if match else None
+
+
+# IotWhem (LWHEM) update state: the hub's own image and its Bluetooth chip.
+# The My Leviton app reads otaStatus (3 = downloading, 5/6 = applying) to show a
+# hub as downloading or updating, and writes apply_ota 1 to check for an
+# update and 2 to install it.
+_PANEL_OTA_FIELDS = (
+    ("otaStatus", "ota_status"),
+    ("otaStatusBLE", "ota_status_ble"),
+    ("apply_ota", "apply_ota"),
+    ("apply_ota_BLE", "apply_ota_ble"),
+    ("versionBLE", "firmware_ble"),
+    ("downloadedBLE", "available_firmware_ble"),
+)
+
+
+def _is_newer_version(candidate: typing.Any, installed: typing.Any) -> bool:
+    """Return True unless ``candidate`` is known not to be newer than ``installed``.
+
+    The My Leviton app offers an IotWhem's ``downloaded`` image only when it
+    is newer than ``version``. A version that is not a dotted number is not
+    compared (it counts as different, as before).
+    """
+    new, old = _version_tuple(candidate), _version_tuple(installed)
+    if new is None or old is None:
+        return str(candidate) != str(installed)
+    width = max(len(new), len(old))
+    return new + (0,) * (width - len(new)) > old + (0,) * (width - len(old))
+
+
 def _panel_firmware_versions(panel: dict) -> tuple[str, str | None]:
     """Return running and available firmware across both panel schemas.
 
     IotWhem uses ``version`` for the running image and ``downloaded`` for a
-    staged candidate. ResidentialBreakerPanel instead uses ``packageVer`` and
+    staged candidate, offered only while it is newer than ``version`` (a
+    ``downloaded`` left behind at an older or the same version is not an
+    update). ResidentialBreakerPanel instead uses ``packageVer`` and
     only treats ``updateVersion`` as a candidate when updateAvailability says
     an update exists.
     """
     installed = panel.get("version") or panel.get("packageVer") or "unknown"
     available = panel.get("downloaded")
+    if available and panel.get("version") and not _is_newer_version(available, installed):
+        available = None
     if (
         not available
         and panel.get("updateAvailability")
@@ -376,6 +419,9 @@ class LDATAService:
         # the current failure streak has been logged (see refresh_panel_status).
         self._panel_status_poll_failures = 0
         self._panel_status_poll_warned = False
+        # When each LWHEM's cloud firmware record is next read (monotonic),
+        # see _fetch_firmware_recall. Only touched under _rest_poll_lock.
+        self._firmware_recall_due: dict[str, float] = {}
         # Cache for the latest status data to support WebSocket updates
         self.status_data = None
         # time.monotonic() at which a WebSocket notification last set each
@@ -2530,6 +2576,9 @@ class LDATAService:
         if panel.get("downloaded") is not None or panel.get("updateAvailability") is not None:
             # None here is a real value: no update available.
             fields["available_firmware"] = available
+        for key, field in _PANEL_OTA_FIELDS:
+            if panel.get(key) is not None:
+                fields[field] = panel[key]
 
         for key in ("overVoltage", "underVoltage", "overVoltageThreshold", "underVoltageThreshold"):
             if panel.get(key) is not None:
@@ -2620,6 +2669,9 @@ class LDATAService:
             panel_data["installed_firmware"] = fields.get("installed_firmware", "unknown")
             panel_data["available_firmware"] = fields.get("available_firmware")
             panel_data["firmware"] = panel_data["installed_firmware"]
+            for _key, field in _PANEL_OTA_FIELDS:
+                if field in fields:
+                    panel_data[field] = fields[field]
             panel_data["model"] = panel.get("model", "unknown")
             panel_data["id"] = panel.get("id")
             panel_data["name"] = panel.get("name") or "Unknown Panel"
@@ -3924,7 +3976,75 @@ class LDATAService:
                         continue
                     raw_by_id[panel_id] = (panel_type, panel)
 
-        return {"requested_at": requested_at, "panels": raw_by_id}
+        return {
+            "requested_at": requested_at,
+            "panels": raw_by_id,
+            "firmware": self._fetch_firmware_recall(),
+        }
+
+    def _fetch_cloud_firmware(self, panel_id: str) -> dict | None:
+        """Read the cloud's current LWHEM firmware record (what My Leviton reads).
+
+        Returns its version and whether Leviton has flagged it as recalled,
+        an empty dict when the cloud lists none, or None when the read failed.
+        The My Leviton app hides updates for a hub while this record is
+        recalled. A hub's own ``downloaded`` version says nothing about it.
+        """
+        try:
+            result = self._get_retry_dropped_connection(
+                f"{_API}/LcsApps/getFirmware",
+                params={
+                    "appId": "LWHEM",
+                    "model": LWHEM_FIRMWARE_MODEL,
+                    "serial": panel_id,
+                    "modelType": "IotWhem",
+                    "data": json.dumps({"condensed": False}, separators=(",", ":")),
+                },
+                headers=self._auth_headers(),
+                timeout=15,
+            )
+            if result.status_code == 401:
+                raise LDATAAuthError(f"[v{self.version}] Auth token invalid (401) reading LWHEM firmware.")
+            if result.status_code != 200:
+                _LOGGER.debug(f"[v{self.version}] LWHEM firmware record returned HTTP {result.status_code}")
+                return None
+            records = result.json()
+        except (requests.exceptions.RequestException, ValueError) as ex:
+            _LOGGER.debug(f"[v{self.version}] LWHEM firmware record not read: {_safe_error(ex)}")
+            return None
+        if not isinstance(records, list) or not records or not isinstance(records[0], dict):
+            return {}
+        record = records[0]
+        return {
+            "cloud_firmware": record.get("version") or None,
+            "cloud_firmware_recalled": bool(record.get("recalled")),
+        }
+
+    def _fetch_firmware_recall(self) -> dict[str, dict]:
+        """Read the cloud firmware record of each LWHEM that is due, under _rest_poll_lock.
+
+        The record changes rarely, so each hub's is read every
+        FIRMWARE_RECALL_REFRESH_INTERVAL (and again sooner after a failed
+        read). A failed read leaves the cached values as they are.
+        """
+        now = time.monotonic()
+        fields: dict[str, dict] = {}
+        for panel in self.status_data["panels"]:
+            panel_id = panel.get("id")
+            if (
+                not panel_id
+                or panel.get("panel_type", "WHEMS") != "WHEMS"
+                or panel.get("model") != "LWHEM"
+                or now < self._firmware_recall_due.get(panel_id, 0.0)
+            ):
+                continue
+            record = self._fetch_cloud_firmware(panel_id)
+            if record is None:
+                self._firmware_recall_due[panel_id] = now + FIRMWARE_RECALL_RETRY_INTERVAL
+                continue
+            self._firmware_recall_due[panel_id] = now + FIRMWARE_RECALL_REFRESH_INTERVAL
+            fields[panel_id] = record
+        return fields
 
     def merge_panel_status(self, fetched) -> bool:
         """Apply a fetch_panel_status() result to the current status_data.
@@ -3943,6 +4063,16 @@ class LDATAService:
         changed = False
         panels = []
         for panel in self.status_data["panels"]:
+            # Cloud firmware record: not a WebSocket field, so applied even
+            # when the WebSocket updated the panel after the request.
+            firmware = {
+                key: value
+                for key, value in (fetched.get("firmware") or {}).get(panel.get("id"), {}).items()
+                if value != panel.get(key)
+            }
+            if firmware:
+                panel = {**panel, **firmware}
+                changed = True
             panel_type, raw = raw_by_id.get(panel.get("id"), (None, None))
             stamps = self._ws_field_times.get(("panel", str(panel.get("id"))), {})
             if raw is None or any(at >= requested_at for at in stamps.values()):
@@ -4189,8 +4319,17 @@ class LDATAService:
                                     data.get("version") or data.get("packageVer")
                                 )
                                 panel["firmware"] = panel["installed_firmware"]
+                            for key, field in _PANEL_OTA_FIELDS:
+                                if data.get(key) is not None:
+                                    panel[field] = data[key]
                             if "downloaded" in data:
-                                panel["available_firmware"] = data.get("downloaded")
+                                panel["available_firmware"] = (
+                                    data.get("downloaded")
+                                    if _is_newer_version(
+                                        data.get("downloaded"), panel.get("installed_firmware")
+                                    )
+                                    else None
+                                )
                             elif (
                                 data.get("updateAvailability")
                                 and data.get("updateAvailability") != "UP_TO_DATE"

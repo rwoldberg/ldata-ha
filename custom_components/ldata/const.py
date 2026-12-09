@@ -183,6 +183,29 @@ HW_COUNTER_MIN_PLAUSIBLE_KWH = 1.0
 # Used when a breaker reports no rating: the largest common residential feed.
 HW_COUNTER_DEFAULT_RATING_A = 125.0
 
+# otaStatus of an IotWhem (LWHEM) hub and of its Bluetooth chip (otaStatusBLE),
+# as the My Leviton app reads them. The app lists a hub under "Devices
+# Downloading Update" while a status is 3, and treats 5 and 6 as an update
+# being applied.
+OTA_STATUS_NAMES = {
+    0: "none",
+    1: "checking",
+    2: "not_available",
+    3: "downloading",
+    4: "downloaded",
+    5: "applying",
+    6: "forcing",
+}
+OTA_STATUS_BUSY = frozenset({3, 5, 6})
+
+# The My Leviton app asks LcsApps/getFirmware for the cloud's current LWHEM
+# firmware with this model code, and hides updates for a hub while that
+# firmware is flagged "recalled". Read at most this often, and again after
+# this long when the request failed.
+LWHEM_FIRMWARE_MODEL = "AZ"
+FIRMWARE_RECALL_REFRESH_INTERVAL = 6 * 3600.0
+FIRMWARE_RECALL_RETRY_INTERVAL = 1800.0
+
 # Model of Leviton's Metering Accessory: it meters a standard breaker and has
 # nothing to switch. Its currentRating is the accessory's own, not the rating of
 # the breaker it meters (which Leviton does not store), so it is not reported
