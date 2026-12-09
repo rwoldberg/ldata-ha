@@ -194,6 +194,9 @@ def _reset_energy_entity(entity, entity_id: str) -> str:
     is_daily = hasattr(entity, "_midnight_baseline")
 
     entity._accept_next_value = True
+    if hasattr(entity, "_counter_reading"):
+        # A forced value is not topped up with power×time at a demotion.
+        entity._counter_reading = None
     if hasattr(entity, "_ledger_anchor"):
         entity._ledger_anchor = None
     if hasattr(entity, "_consecutive_decrease"):

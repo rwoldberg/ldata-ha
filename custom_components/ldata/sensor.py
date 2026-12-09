@@ -293,6 +293,56 @@ def _calc_pxt_energy(
     return current_state + energy_kwh
 
 
+# The longest time since the last accepted counter reading that is made up with
+# power×time when a panel is demoted (see _catch_up_pxt). A breaker's counters
+# come every 60 s and a CT's every 300 s, and the trust check needs
+# HW_COUNTER_DEMOTE_EVIDENCE odd readings in a row, so a demotion lands up to
+# 15 minutes after the last accepted one. More than this is an outage or a
+# stopped hub: what the circuit drew is unknown.
+PXT_CATCH_UP_MAX_SECS = 1200.0
+
+
+def _note_counter_reading(entity, power: float) -> None:
+    """Remember when a counter reading was last accepted, and the power then.
+
+    If the panel is demoted to power×time, the first step starts from here
+    instead of from nothing (see _catch_up_pxt).
+    """
+    entity._counter_reading = (time.monotonic(), power)
+
+
+def _catch_up_pxt(entity, current_power: float, bound_kwh) -> float:
+    """Return the energy since the last accepted counter reading, once.
+
+    A demoted panel's sensors keep the total of their last accepted counter
+    reading, and the readings that led to the demotion were not accepted. The
+    circuit kept drawing power meanwhile and the WebSocket kept reporting it.
+    This is one step, at the switch: the mean of the power then and now over
+    the time since, at most PXT_CATCH_UP_MAX_SECS and at most
+    ``bound_kwh(seconds)`` (what the circuit could have carried). It is
+    not a running total beside the counters, so there is nothing to keep in
+    step with them. The stamp is used up by this call.
+    """
+    reading = entity._counter_reading
+    entity._counter_reading = None
+    if reading is None:
+        return 0.0
+    then, power_then = reading
+    span = time.monotonic() - then
+    if span <= 0 or span > PXT_CATCH_UP_MAX_SECS:
+        return 0.0
+    kwh = (power_then + current_power) / 2.0 * span / 3_600_000.0
+    return max(0.0, min(kwh, bound_kwh(span)))
+
+
+def _log_catch_up(entity, added: float) -> None:
+    """Log the energy made up at a switch to power×time (see _catch_up_pxt)."""
+    _LOGGER.info(
+        "%s: panel switched to power×time, adding %.3f kWh for the time "
+        "since its last accepted counter reading", entity.entity_id, added,
+    )
+
+
 def _pause_integration(entity) -> None:
     """Stop integrating power until the source reports again.
 
@@ -305,6 +355,7 @@ def _pause_integration(entity) -> None:
     """
     entity._last_update_time = None
     entity._last_power = None
+    entity._counter_reading = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -939,6 +990,9 @@ class LDATADailyUsageSensor(_DailyEnergySensorMixin, LDATAEntity, SensorEntity, 
         # --- Power×time fallback mode ---
         self._last_update_time: float | None = None  # time.monotonic() of the last update
         self._last_power: float | None = None  # Last known power in watts
+        # (time.monotonic(), watts) when the counters last moved this sensor,
+        # for the catch-up when the panel is demoted to power×time.
+        self._counter_reading: tuple[float, float] | None = None
         # Track which mode this sensor is using (set on first update)
         self._use_hw_counters: bool | None = None
         # Consecutive None readings from _get_breaker_consumption — used to
@@ -986,6 +1040,12 @@ class LDATADailyUsageSensor(_DailyEnergySensorMixin, LDATAEntity, SensorEntity, 
             try:
                 self._midnight_baseline = float(attrs["midnight_baseline"])
             except (KeyError, ValueError, TypeError):
+                self._midnight_baseline = None
+            if attrs.get("use_hw_counters") is False:
+                # Saved while the sensor was on power×time: the baseline is
+                # from an earlier counter reading, not from today's start, and
+                # would add what the counters passed since (see _state_update).
+                # The counter path derives a new one from the restored state.
                 self._midnight_baseline = None
             if date_str := attrs.get("last_date"):
                 try:
@@ -1292,6 +1352,7 @@ class LDATADailyUsageSensor(_DailyEnergySensorMixin, LDATAEntity, SensorEntity, 
 
         try:
             if (ledger := self._hourly_ledger()) is not None:
+                self._counter_reading = None
                 self._update_hourly(ledger)
                 self.async_write_ha_state()
                 return
@@ -1317,6 +1378,13 @@ class LDATADailyUsageSensor(_DailyEnergySensorMixin, LDATAEntity, SensorEntity, 
                     "— switching to power×time fallback", self.entity_id
                 )
 
+            if not self._use_hw_counters:
+                # Power×time does not use the baseline and does not keep it
+                # up to date. One left from the counters would be old when the
+                # counters are used again (after a restart), and the next
+                # update would add everything they passed since to today.
+                self._midnight_baseline = None
+
             # Auto-detect energy key on first update (solar vs normal breaker)
             if self._energy_key is None and not self.panel_total:
                 self._energy_key = self._detect_energy_key()
@@ -1325,10 +1393,13 @@ class LDATADailyUsageSensor(_DailyEnergySensorMixin, LDATAEntity, SensorEntity, 
             is_new_day = self._last_date is not None and self._last_date != today
 
             if self._use_hw_counters:
+                state = self._state
                 if self.panel_total:
                     day_started = self._update_panel_total_hw(today, is_new_day)
                 else:
                     day_started = self._update_single_breaker_hw(today, is_new_day)
+                if self._state != state:
+                    self._stamp_counter_reading()
             else:
                 if self.panel_total:
                     day_started = self._update_panel_total_pxt(today, is_new_day)
@@ -1572,21 +1643,8 @@ class LDATADailyUsageSensor(_DailyEnergySensorMixin, LDATAEntity, SensorEntity, 
         if not new_data:
             return
 
-        try:
-            raw_power = float(new_data.get("power", 0))
-            if self._is_forced_import:
-                # Daily Import sensor: solar generation flows into the panel bus
-                # as positive watts.  Ignore the negative (consumption) direction.
-                current_power = _import_power(self.coordinator, new_data, raw_power)
-            elif self._is_solar_breaker or self._energy_key == "import":
-                # Daily Consumption sensor on a solar breaker.
-                # Inverter standby draw flows FROM the panel (negative watts).
-                # Clamp to max(-power, 0) — generation (positive) must not accumulate here.
-                current_power = max(-raw_power, 0.0)
-            else:
-                # Regular load breaker — always positive; abs() covers transients.
-                current_power = abs(raw_power)
-        except (ValueError, TypeError):
+        current_power = self._single_breaker_power(new_data)
+        if current_power is None:
             return
 
         now = time.monotonic()
@@ -1596,6 +1654,7 @@ class LDATADailyUsageSensor(_DailyEnergySensorMixin, LDATAEntity, SensorEntity, 
         if is_new_day:
             # Midnight passes for an offline breaker too: the day starts at 0
             # and counts on once it reports again.
+            self._counter_reading = None
             self._state = 0.0
             if offline:
                 _pause_integration(self)
@@ -1613,8 +1672,22 @@ class LDATADailyUsageSensor(_DailyEnergySensorMixin, LDATAEntity, SensorEntity, 
             # Preserve any restored _state (hw-counter or prior pxt session) —
             # both represent today's accumulated energy and should NOT be wiped.
             # Only initialise to 0 if there is genuinely no prior state at all.
+            # After a switch, the time since the counters last moved the state
+            # is made up once (see _catch_up_pxt).
+            service = getattr(self.coordinator, "_service", None)
+            added = _catch_up_pxt(
+                self,
+                current_power,
+                lambda span: (
+                    service.max_plausible_energy_kwh({**self.breaker_data, **new_data}, span)
+                    if service is not None else 0.0
+                ),
+            )
             if self._state is None:
                 self._state = 0.0
+            elif added > 0:
+                _log_catch_up(self, added)
+                self._state += added
             self._last_update_time = now
             self._last_power = current_power
             return
@@ -1645,6 +1718,78 @@ class LDATADailyUsageSensor(_DailyEnergySensorMixin, LDATAEntity, SensorEntity, 
         number into both the Import and Consumption sensors, since
         totalPower doesn't distinguish direction.
         """
+        current_power = self._panel_total_power()
+
+        now = time.monotonic()
+        options = self.coordinator.config_entry.options
+        offline = is_panel_offline(self.coordinator, self.panel_id)
+
+        if is_new_day:
+            self._counter_reading = None
+            self._state = 0.0
+            if offline:
+                _pause_integration(self)
+            else:
+                self._last_update_time = now
+                self._last_power = current_power
+            return True
+
+        if offline:
+            _pause_integration(self)
+            return
+
+        if self._last_update_time is None or self._state is None:
+            service = getattr(self.coordinator, "_service", None)
+            added = _catch_up_pxt(
+                self,
+                current_power,
+                lambda span: (
+                    service.max_plausible_energy_kwh({"poles": 2}, span)
+                    if service is not None else 0.0
+                ),
+            )
+            self._last_update_time = now
+            self._last_power = current_power
+            if self._state is None:
+                self._state = 0.0
+            elif added > 0:
+                _log_catch_up(self, added)
+                self._state += added
+            return
+
+        time_span = now - self._last_update_time
+        if time_span <= 0:
+            return
+
+        self._state = _calc_pxt_energy(
+            time_span, self._last_power, current_power,
+            self._state or 0.0,
+            options, self.entity_id,
+            _log_data_warnings_enabled(self.coordinator),
+        )
+        self._last_update_time = now
+        self._last_power = current_power
+
+    def _single_breaker_power(self, new_data: dict) -> float | None:
+        """Return the watts that count for this sensor's breaker (see _update_single_breaker_pxt)."""
+        try:
+            raw_power = float(new_data.get("power", 0))
+            if self._is_forced_import:
+                # Daily Import sensor: solar generation flows into the panel bus
+                # as positive watts.  Ignore the negative (consumption) direction.
+                return _import_power(self.coordinator, new_data, raw_power)
+            if self._is_solar_breaker or self._energy_key == "import":
+                # Daily Consumption sensor on a solar breaker.
+                # Inverter standby draw flows FROM the panel (negative watts).
+                # Clamp to max(-power, 0) — generation (positive) must not accumulate here.
+                return max(-raw_power, 0.0)
+            # Regular load breaker — always positive; abs() covers transients.
+            return abs(raw_power)
+        except (ValueError, TypeError):
+            return None
+
+    def _panel_total_power(self) -> float:
+        """Return the watts that count for this panel total (see _update_panel_total_pxt)."""
         breakers = self.coordinator.data.get("breakers", {})
         is_import = self._panel_energy_key == "import"
         current_power = 0.0
@@ -1666,43 +1811,16 @@ class LDATADailyUsageSensor(_DailyEnergySensorMixin, LDATAEntity, SensorEntity, 
             elif not is_import:
                 current_power += abs(raw_power)
             # Regular (non-solar) breakers never contribute to Import.
+        return current_power
 
-        now = time.monotonic()
-        options = self.coordinator.config_entry.options
-        offline = is_panel_offline(self.coordinator, self.panel_id)
-
-        if is_new_day:
-            self._state = 0.0
-            if offline:
-                _pause_integration(self)
-            else:
-                self._last_update_time = now
-                self._last_power = current_power
-            return True
-
-        if offline:
-            _pause_integration(self)
-            return
-
-        if self._last_update_time is None or self._state is None:
-            self._last_update_time = now
-            self._last_power = current_power
-            if self._state is None:
-                self._state = 0.0
-            return
-
-        time_span = now - self._last_update_time
-        if time_span <= 0:
-            return
-
-        self._state = _calc_pxt_energy(
-            time_span, self._last_power, current_power,
-            self._state or 0.0,
-            options, self.entity_id,
-            _log_data_warnings_enabled(self.coordinator),
-        )
-        self._last_update_time = now
-        self._last_power = current_power
+    def _stamp_counter_reading(self) -> None:
+        """Note that the counters just moved the state, and the power then (see _catch_up_pxt)."""
+        if self.panel_total:
+            _note_counter_reading(self, self._panel_total_power())
+        elif new_data := self.coordinator.data.get("breakers", {}).get(self.breaker_data["id"]):
+            power = self._single_breaker_power(new_data)
+            if power is not None:
+                _note_counter_reading(self, power)
 
 
 class LDATACTDailyUsageSensor(_DailyEnergySensorMixin, LDATACTEntity, SensorEntity, RestoreEntity):
@@ -1726,6 +1844,9 @@ class LDATACTDailyUsageSensor(_DailyEnergySensorMixin, LDATACTEntity, SensorEnti
         self._use_hw_counters: bool | None = None
         self._last_update_time: float | None = None
         self._last_power: float | None = None
+        # (time.monotonic(), watts) when the counters last moved this sensor,
+        # for the catch-up when the panel is demoted to power×time.
+        self._counter_reading: tuple[float, float] | None = None
         # Manual override: set via ldata.reset_energy_baseline service
         self._accept_next_value: bool = False
         self._consecutive_decrease: int = 0
@@ -1756,6 +1877,12 @@ class LDATACTDailyUsageSensor(_DailyEnergySensorMixin, LDATACTEntity, SensorEnti
             try:
                 self._midnight_baseline = float(attrs["midnight_baseline"])
             except (KeyError, ValueError, TypeError):
+                self._midnight_baseline = None
+            if attrs.get("use_hw_counters") is False:
+                # Saved while the sensor was on power×time: the baseline is
+                # from an earlier counter reading, not from today's start, and
+                # would add what the counters passed since (see _state_update).
+                # The counter path derives a new one from the restored state.
                 self._midnight_baseline = None
             if date_str := attrs.get("last_date"):
                 try:
@@ -1861,11 +1988,18 @@ class LDATACTDailyUsageSensor(_DailyEnergySensorMixin, LDATACTEntity, SensorEnti
                     "— switching to power×time fallback", self.entity_id
                 )
 
+            if not self._use_hw_counters:
+                # See LDATADailyUsageSensor._state_update.
+                self._midnight_baseline = None
+
             today = dt_util.now().date()
             is_new_day = self._last_date is not None and self._last_date != today
 
             if self._use_hw_counters:
+                state = self._state
                 self._update_ct_hw(today, is_new_day)
+                if self._state != state:
+                    self._stamp_counter_reading()
             else:
                 self._update_ct_pxt(today, is_new_day)
 
@@ -2017,15 +2151,8 @@ class LDATACTDailyUsageSensor(_DailyEnergySensorMixin, LDATACTEntity, SensorEnti
         if ct_data is None:
             return
 
-        try:
-            raw_power = float(ct_data.get("power", 0))
-            if self._energy_key == "import":
-                # Solar export: only when CT watts are negative
-                current_power = max(-raw_power, 0.0)
-            else:
-                # Grid consumption: only when CT watts are positive
-                current_power = max(raw_power, 0.0)
-        except (ValueError, TypeError):
+        current_power = self._ct_power(ct_data)
+        if current_power is None:
             return
 
         now = time.monotonic()
@@ -2033,6 +2160,7 @@ class LDATACTDailyUsageSensor(_DailyEnergySensorMixin, LDATACTEntity, SensorEnti
         offline = is_source_offline(self.coordinator, {**self.breaker_data, **ct_data})
 
         if is_new_day:
+            self._counter_reading = None
             self._state = 0.0
             if offline:
                 _pause_integration(self)
@@ -2050,9 +2178,21 @@ class LDATACTDailyUsageSensor(_DailyEnergySensorMixin, LDATACTEntity, SensorEnti
             # First pxt run after startup or a hw→pxt mode switch.
             # Preserve restored state only when it is explicitly from today.
             # Missing/invalid date metadata cannot prove the value is same-day.
+            service = getattr(self.coordinator, "_service", None)
+            added = _catch_up_pxt(
+                self,
+                current_power,
+                lambda span: (
+                    service.max_plausible_energy_kwh({"poles": 2}, span)
+                    if service is not None else 0.0
+                ),
+            )
             if self._state is None or self._last_date != today:
                 self._state = 0.0
                 self._last_reported = None
+            elif added > 0:
+                _log_catch_up(self, added)
+                self._state += added
             self._last_update_time = now
             self._last_power = current_power
             self._last_date = today
@@ -2071,6 +2211,25 @@ class LDATACTDailyUsageSensor(_DailyEnergySensorMixin, LDATACTEntity, SensorEnti
         self._last_update_time = now
         self._last_power = current_power
         self._last_date = today
+
+    def _ct_power(self, ct_data: dict) -> float | None:
+        """Return the watts that count for this CT's sensor (see _update_ct_pxt)."""
+        try:
+            raw_power = float(ct_data.get("power", 0))
+        except (ValueError, TypeError):
+            return None
+        if self._energy_key == "import":
+            # Solar export: only when CT watts are negative
+            return max(-raw_power, 0.0)
+        # Grid consumption: only when CT watts are positive
+        return max(raw_power, 0.0)
+
+    def _stamp_counter_reading(self) -> None:
+        """Note that the counters just moved the state, and the power then (see _catch_up_pxt)."""
+        ct_data = (self.coordinator.data or {}).get("cts", {}).get(self.breaker_data["id"])
+        if ct_data is not None and (power := self._ct_power(ct_data)) is not None:
+            _note_counter_reading(self, power)
+
 
 class LDATATotalUsageSensor(PanelOnlineMixin, LDATAEntity, SensorEntity):
     """Sensor that reads all outputs from all LDATA devices based on the passed in description."""
@@ -2295,6 +2454,9 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
         # Power×time tracking for v2 panels (hw counters unavailable)
         self._last_power: float | None = None
         self._last_update_time: float | None = None  # time.monotonic() of the last update
+        # (time.monotonic(), watts) of the last accepted counter reading, for
+        # the catch-up when the panel is demoted to power×time. Not restored.
+        self._counter_reading: tuple[float, float] | None = None
         # LDATA consumption: the energy-ledger lifetime this state last
         # caught up to. The state only grows by ledger increments, so a
         # restored state (also one from before the ledger existed) never drops.
@@ -2554,6 +2716,22 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
         limit = service.max_plausible_energy_kwh({**self.breaker_data, **new_data}, elapsed)
         return increase > limit
 
+    def _stamp_counter_reading(self, new_data) -> None:
+        """Note an accepted counter reading and the power with it (see _catch_up_pxt)."""
+        power = self._pxt_power(new_data)
+        if power is not None:
+            _note_counter_reading(self, power)
+
+    def _pxt_power(self, new_data) -> float | None:
+        """Return the watts that count for this sensor (see _update_pxt), or None if unreadable."""
+        try:
+            raw_power = float(new_data.get("power", 0) or 0)
+        except (ValueError, TypeError):
+            return None
+        if self.entity_description.key == "import":
+            return _import_power(self.coordinator, new_data, raw_power)
+        return abs(raw_power)
+
     def _update_pxt(self, new_data) -> None:
         """Accumulate lifetime energy from instantaneous power (used on v2 panels).
 
@@ -2575,25 +2753,37 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
             _pause_integration(self)
             return
 
-        try:
-            raw_power = float(new_data.get("power", 0) or 0)
-        except (ValueError, TypeError):
+        current_power = self._pxt_power(new_data)
+        if current_power is None:
             return
-
-        if self.entity_description.key == "import":
-            current_power = _import_power(self.coordinator, new_data, raw_power)
-        else:
-            current_power = abs(raw_power)
 
         now = time.monotonic()
         options = self.coordinator.config_entry.options
 
         if self._last_update_time is None:
-            # First update after startup — establish baseline, no delta yet.
+            # First update after startup or a demotion: no clock yet. After a
+            # demotion, the time since the last accepted counter reading is
+            # made up once; at startup there is no such reading.
+            service = getattr(self.coordinator, "_service", None)
+            added = _catch_up_pxt(
+                self,
+                current_power,
+                lambda span: (
+                    service.max_plausible_energy_kwh({**self.breaker_data, **new_data}, span)
+                    if service is not None else 0.0
+                ),
+            )
             self._last_update_time = now
             self._last_power = current_power
             if self._state is None:
                 self._state = 0.0
+                self._write_state()
+            elif added > 0:
+                _LOGGER.info(
+                    "%s: panel switched to power×time, adding %.3f kWh for the time "
+                    "since its last accepted counter reading", self.entity_id, added,
+                )
+                self._state += added
                 self._write_state()
             return
 
@@ -2669,6 +2859,7 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
                 if new_data := breakers.get(self.breaker_data["id"]):
                     # LDATA consumption comes from the hourly-delta ledger.
                     if (ledger := self._hourly_ledger()) is not None:
+                        self._counter_reading = None
                         self._update_hourly(ledger)
                         return
                     # Not following the ledger (any more): the next time it
@@ -2704,6 +2895,7 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
                     if self._state is None:
                         self._state = new_value
                         self._last_accepted_ts = time.time()
+                        self._stamp_counter_reading(new_data)
                         self._write_state()
                         return
 
@@ -2715,6 +2907,7 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
                         )
                         self._state = new_value
                         self._last_accepted_ts = time.time()
+                        self._stamp_counter_reading(new_data)
                         self._accept_next_value = False
                         self._consecutive_decrease = 0
                         self._implausible_rejections = 0
@@ -2773,6 +2966,7 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
                     if accepted:
                         self._state = new_state
                         self._last_accepted_ts = time.time()
+                        self._stamp_counter_reading(new_data)
                         self._implausible_rejections = 0
                 else:
                     if _log_warnings_enabled(self.coordinator):
@@ -2985,6 +3179,9 @@ class LDATAEnergyUsageSensor(LDATACTEntity, SensorEntity, RestoreEntity):
         # Power×time tracking for v2 panels (hw counters unavailable)
         self._last_power: float | None = None
         self._last_update_time: float | None = None  # time.monotonic() of the last update
+        # (time.monotonic(), watts) of the last accepted counter reading, for
+        # the catch-up when the panel is demoted to power×time. Not restored.
+        self._counter_reading: tuple[float, float] | None = None
 
     @property
     def available(self) -> bool:
@@ -3020,6 +3217,24 @@ class LDATAEnergyUsageSensor(LDATACTEntity, SensorEntity, RestoreEntity):
         """
         return is_source_offline(self.coordinator, {**self.ct_data, **new_data})
 
+    def _pxt_power(self, new_data) -> float | None:
+        """Return the watts that count for this sensor (see _update_pxt), or None if unreadable."""
+        try:
+            raw_power = float(new_data.get("power", 0) or 0)
+        except (ValueError, TypeError):
+            return None
+        if self.entity_description.key == "import":
+            # Solar return: CT negative = house → grid
+            return max(-raw_power, 0.0)
+        # Grid consumption: CT positive = grid → house
+        return max(raw_power, 0.0)
+
+    def _stamp_counter_reading(self, new_data) -> None:
+        """Note an accepted counter reading and the power with it (see _catch_up_pxt)."""
+        power = self._pxt_power(new_data)
+        if power is not None:
+            _note_counter_reading(self, power)
+
     def _update_pxt(self, new_data) -> None:
         """Accumulate lifetime energy from instantaneous CT power (used on v2 panels).
 
@@ -3041,27 +3256,37 @@ class LDATAEnergyUsageSensor(LDATACTEntity, SensorEntity, RestoreEntity):
             _pause_integration(self)
             return
 
-        try:
-            raw_power = float(new_data.get("power", 0) or 0)
-        except (ValueError, TypeError):
+        current_power = self._pxt_power(new_data)
+        if current_power is None:
             return
-
-        if self.entity_description.key == "import":
-            # Solar return: CT negative = house → grid
-            current_power = max(-raw_power, 0.0)
-        else:
-            # Grid consumption: CT positive = grid → house
-            current_power = max(raw_power, 0.0)
 
         now = time.monotonic()
         options = self.coordinator.config_entry.options
 
         if self._last_update_time is None:
-            # First update after startup — establish baseline, no delta yet.
+            # First update after startup or a demotion: no clock yet. After a
+            # demotion, the time since the last accepted counter reading is
+            # made up once; at startup there is no such reading.
+            service = getattr(self.coordinator, "_service", None)
+            added = _catch_up_pxt(
+                self,
+                current_power,
+                lambda span: (
+                    service.max_plausible_energy_kwh({"poles": 2}, span)
+                    if service is not None else 0.0
+                ),
+            )
             self._last_update_time = now
             self._last_power = current_power
             if self._state is None:
                 self._state = 0.0
+                self.async_write_ha_state()
+            elif added > 0:
+                _LOGGER.info(
+                    "%s: panel switched to power×time, adding %.3f kWh for the time "
+                    "since its last accepted counter reading", self.entity_id, added,
+                )
+                self._state += added
                 self.async_write_ha_state()
             return
 
@@ -3107,6 +3332,7 @@ class LDATAEnergyUsageSensor(LDATACTEntity, SensorEntity, RestoreEntity):
                     # Initialize state on the very first update if not already set by restore.
                     if self._state is None:
                         self._state = new_value
+                        self._stamp_counter_reading(new_data)
                         self.async_write_ha_state()
                         return
 
@@ -3118,6 +3344,7 @@ class LDATAEnergyUsageSensor(LDATACTEntity, SensorEntity, RestoreEntity):
                             self.entity_id, new_value, self._state
                         )
                         self._state = new_value
+                        self._stamp_counter_reading(new_data)
                         self._accept_next_value = False
                         self._consecutive_decrease = 0
                         self.async_write_ha_state()
@@ -3162,6 +3389,7 @@ class LDATAEnergyUsageSensor(LDATACTEntity, SensorEntity, RestoreEntity):
                     )
                     if accepted:
                         self._state = new_state
+                        self._stamp_counter_reading(new_data)
                 else:
                     # CT data not found, do not change state
                     if _log_warnings_enabled(self.coordinator):
