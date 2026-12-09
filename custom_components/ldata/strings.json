@@ -86,6 +86,10 @@
           "sub_panels": {
             "name": "Sub-panels",
             "description": "If a load center is fed from a breaker in another one, choose that breaker next to its name. That breaker then shows the sub-panel's live load and leads to the sub-panel. If that breaker isn't a smart breaker, enter its size in the field ending in (Amps) below it, so the card can show how much of it the sub-panel uses."
+          },
+          "breaker_ratings": {
+            "name": "Metered breaker ratings",
+            "description": "Leviton stores no rating for a standard breaker that Metering Accessories meter, and the accessories' own rating says nothing about the breaker. Enter the breaker's real size in the field ending in (Amps) next to its name, and the panel card draws it as one breaker with that rating."
           }
         }
       }

@@ -86,6 +86,10 @@
                     "sub_panels": {
                         "name": "Panneaux secondaires",
                         "description": "Si un panneau électrique est alimenté par un disjoncteur d'un autre panneau, choisissez ce disjoncteur en face de son nom. Ce disjoncteur affiche alors la charge en direct du panneau secondaire et permet d'y accéder. Si ce disjoncteur n'est pas un disjoncteur intelligent, indiquez son calibre dans le champ se terminant par (Amps) en dessous, pour que la carte puisse montrer quelle part en utilise le panneau secondaire."
+                    },
+                    "breaker_ratings": {
+                        "name": "Calibres des disjoncteurs mesurés",
+                        "description": "Leviton n'enregistre aucun calibre pour un disjoncteur standard que mesurent des Metering Accessories, et le calibre de l'accessoire lui-même ne dit rien du disjoncteur. Saisissez le calibre réel du disjoncteur dans le champ qui se termine par (Amps) en face de son nom, et la carte du panneau le dessinera comme un seul disjoncteur avec ce calibre."
                     }
                 }
             }

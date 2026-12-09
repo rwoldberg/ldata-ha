@@ -86,6 +86,10 @@
                     "sub_panels": {
                         "name": "Unterverteilungen",
                         "description": "Wird ein Sicherungskasten von einer Sicherung in einem anderen versorgt, wähle diese Sicherung neben seinem Namen aus. Die Sicherung zeigt dann die Live-Last der Unterverteilung an und führt zu ihr. Ist diese Sicherung keine smarte Sicherung, gib ihre Größe im Feld mit (Amps) darunter ein, damit die Karte zeigen kann, wie viel davon die Unterverteilung nutzt."
+                    },
+                    "breaker_ratings": {
+                        "name": "Nennstrom gemessener Sicherungen",
+                        "description": "Leviton speichert keinen Nennstrom für eine normale Sicherung, die Metering Accessories messen, und der Nennstrom des Zubehörs sagt nichts über die Sicherung aus. Trag die tatsächliche Größe der Sicherung in das Feld ein, das neben ihrem Namen auf (Amps) endet, dann zeichnet die Karte sie als eine Sicherung mit diesem Nennstrom."
                     }
                 }
             }

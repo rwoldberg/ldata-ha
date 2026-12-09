@@ -4,7 +4,7 @@
 # ldata-ha
 # leviton LDATA and LWHEM integration for Home Assistant (https://my.leviton.com/)
 
-This is a home assistant integration for the LDATA and LWHEM hubs for levitons smart breakers. It can also optionally discover and control Decora Smart Wi-Fi devices (switches, dimmers, fans, outlets, GFCIs) on the same account — see [Decora Smart Wi-Fi Support](#decora-smart-wi-fi-support) below.
+This is a Home Assistant integration for the LDATA and LWHEM hubs for Leviton's smart breakers. It can also optionally discover and control Decora Smart Wi-Fi devices (switches, dimmers, fans, outlets, GFCIs) on the same account — see [Decora Smart Wi-Fi Support](#decora-smart-wi-fi-support) below.
 
 <br>
 
@@ -18,7 +18,7 @@ MrToast99
 
 ## Install
 
-Install through the Home Assistant **Marketplace** (Home Assistant 2026.11 or newer), through **HACS** (2026.10 or older), or by hand. See [Installation](#installation) below. Once the integration is installed go to your integrations and follow the configuration options to specify the below:
+Requires Home Assistant 2026.8 or newer. Install through the Home Assistant **Marketplace** (Home Assistant 2026.11 or newer), through **HACS** (2026.10 or older), or by hand. See [Installation](#installation) below. Once the integration is installed go to your integrations and follow the configuration options to specify the below:
 
 - Username (my.leviton.com Username)
 - Password (my.leviton.com Password)
@@ -73,9 +73,27 @@ Download the latest version from the [releases page](https://github.com/rwoldber
 <img width="450" alt="Configure LDATA from Home Assistant" src="https://user-images.githubusercontent.com/2048887/220187938-142446b6-81f9-491f-a880-b54f5ec33591.png">
 
 
+## What the integration creates
+
+Each load center, breaker and CT clamp becomes its own device in Home Assistant, and the breakers and CT clamps are linked to their load center. Entity names start with the device's name (for example "Kitchen Watts"). Which entities appear depends on your hardware, firmware and options.
+
+- **Load center**: Cloud Connected, Over Voltage and Under Voltage alarms, Watts and Amps (and the same per leg, with Volts and Frequency), Daily Consumption, Daily Import, Wi-Fi Signal, and a firmware Update entity.
+- **Breaker**: Status, Over Current, Over Voltage and Under Voltage alarms, Watts, Amps, Consumption (lifetime), Daily Consumption, Breaker State, Operational State, BLE Signal, Position and a firmware Update entity. A Breaker switch needs **Allow Breaker Control**, and a Blink LED switch needs **Allow Identify** (see [Options](#options)). Import and Daily Import appear only for breakers that feed energy back, such as a Solar breaker.
+- **CT clamp**: Watts, Amps, Consumption, Import, Daily Consumption and Daily Import.
+- **Decora devices**: see [Decora Smart Wi-Fi Support](#decora-smart-wi-fi-support).
+
+The energy sensors report kWh with the `energy` device class and the `total_increasing` state class, so Home Assistant offers them under **Settings > Dashboards > Energy**. The Daily sensors start again at 0 each day.
+
 ## Panel Card (Lovelace)
 
 A custom Lovelace card that shows your panel as it looks on the wall. It isn't a drawing: the card is assembled from ray-traced images of a Leviton load center and its breakers, modeled from Leviton's own product photos. You get the white cover with its embossed door surround, the dead front, and every breaker in its real space.
+
+<p align="center">
+  <img width="400" alt="The panel card on a light dashboard: a 40-space main panel with its main breaker, live readings above the door, and a tripped breaker in red" src="https://raw.githubusercontent.com/rwoldberg/ldata-ha/main/docs/images/panel-card-light.png">
+  <img width="400" alt="The same panel card on a dark dashboard" src="https://raw.githubusercontent.com/rwoldberg/ldata-ha/main/docs/images/panel-card-dark.png">
+</p>
+
+*Example data: a made-up house, shown with a 200 A main breaker, a Grid and a Solar CT clamp, a sub-panel fed from position 21 (the blue label), a breaker tripped by a ground fault and a few switched off.*
 
 Features:
 - Auto-discovers breakers for a panel via Home Assistant's device registry — no manual entity list to maintain.
@@ -93,6 +111,13 @@ Features:
 - Follows your theme: with a dark theme the panel is shown under dimmer lighting.
 - Speaks your language: the card's texts follow the language set in your Home Assistant profile (see [Languages](#languages)).
 - Can also be a page of its own in Home Assistant's sidebar, with no dashboard to set up (see [Sidebar page](#sidebar-page)).
+
+<p align="center">
+  <img width="380" alt="A breaker's detail sheet: a GFCI breaker that tripped on a ground fault, with its controls, live readings, energy, protection and diagnostics" src="https://raw.githubusercontent.com/rwoldberg/ldata-ha/main/docs/images/panel-card-breaker-sheet.png">
+  <img width="300" alt="The panel card on a phone, with shorter circuit labels" src="https://raw.githubusercontent.com/rwoldberg/ldata-ha/main/docs/images/panel-card-phone.png">
+</p>
+
+*A breaker's detail sheet (left) and the card at phone width (right).*
 
 ### 1. Install the card file
 
@@ -261,6 +286,25 @@ sub_panels:
 
 There's no registry mapping a device id to "the dashboard view showing its card" — a device can appear on any number of dashboards or none — so this can't be auto-detected; the popup is the default precisely because it needs nothing beyond `panel_device_id`, and `view_path` only takes effect once you set it explicitly.
 
+#### Breakers that Metering Accessories meter
+
+A standard breaker that Leviton Metering Accessories (LSBMA) meter has no device of its own: each accessory is a breaker device, one for each pole. The panel card draws the two of them as the one breaker they meter, in its own position and as a 2-pole breaker, and adds their readings up: its label shows the power of both poles and the mean of their currents, and its detail sheet adds up their energy, with the second accessory's own rows beneath. Each accessory is still a device of its own, with its own entities.
+
+Leviton stores no rating for that breaker. The accessories report their own 125 A, which says nothing about it, so the card prints none. To print the real size:
+
+1. Open **Settings > Devices & Services > Leviton LDATA > Configure** and expand **Metered breaker ratings**.
+2. In the field ending in (Amps) named after the breaker (its load center, its slot numbers and its name), enter its size in amps.
+
+Every card shows it, on a dashboard and on the sidebar page alike. A card of its own can also set it, in YAML, which wins over the options, and works for any breaker, including an unmonitored one:
+
+```yaml
+type: custom:ldata-panel-card
+device_id: <panel device id>
+breaker_ratings:
+  - breaker_position: 9   # the slot number printed beside the breaker
+    rating: 100           # amps
+```
+
 ### Panel type and load capacity
 
 Leviton doesn't report what a load center can carry either. Give each load center's type and capacity once, and every panel card shows how much of it is in use under **Panel load**, e.g. *40% of 200 A*, on the [sidebar page](#sidebar-page) and on dashboard cards alike:
@@ -275,9 +319,21 @@ Leviton doesn't report what a load center can carry either. Give each load cente
 
 The main breaker is Leviton's 2nd Gen one (LM100-T to LM225-T). It shows as switched off when neither leg has voltage, and at the bottom of the panel it is upside down, as it is fitted there. A dashboard card's own `load_capacity` wins over the capacity set here, and its `rotate_180` over the orientation Leviton reports. The integration reads that orientation when it starts, so after changing it in the My Leviton app, reload the integration or restart Home Assistant.
 
+<p align="center">
+  <img width="400" alt="The same main panel mounted the other way up: positions 1 and 2 and the upside-down main breaker are at the bottom" src="https://raw.githubusercontent.com/rwoldberg/ldata-ha/main/docs/images/panel-card-main-at-bottom.png">
+</p>
+
+*The same panel with its orientation set to flipped: positions 1 and 2 and the main breaker are at the bottom.*
+
 ## Sidebar page
 
 The integration can add a **Load Center** item to Home Assistant's sidebar. It opens a full page with the panel card of your load center. With more than one load center, each has its own tab at the top of the page, so every panel gets the full width. There is no dashboard to create and nothing to configure on the card.
+
+<p align="center">
+  <img width="720" alt="The sidebar page showing a sub-panel on its own tab, with a Fed from link back to the main panel and its load shown against the feeding breaker" src="https://raw.githubusercontent.com/rwoldberg/ldata-ha/main/docs/images/sidebar-page.png">
+</p>
+
+*A sub-panel's tab: the header shows how much of the feeding breaker it uses, and Fed from leads back.*
 
 It is **off by default**. Turn it on with **Show the load center in the sidebar**, either when you first set the integration up or later under **Settings > Devices & Services > Leviton LDATA > Configure**. The item appears (or disappears) as soon as you save; no restart is needed.
 
@@ -387,13 +443,20 @@ To get notified when one becomes available, import this blueprint and create an 
 
 By default it creates a persistent notification inside Home Assistant. To get a mobile push instead, set the blueprint's "Notification action" input to your device's notify action (e.g. `notify.mobile_app_your_phone`, found under Settings > Devices & Services > Mobile App > your phone).
 
+## Actions
+
+Two actions, under **Developer tools > Actions** or in automations, repair energy sensors after a hub reset or a bad reading. Both write what they did, and the values before and after, to the Home Assistant log.
+
+- **Reset energy sensor baseline** (`ldata.reset_energy_baseline`): resets one stuck energy sensor. Choose the sensor under **Entity**. A lifetime sensor (Consumption or Import) accepts the next reading from Leviton, and a Daily sensor starts again from the current readings. **New value in kWh** forces a value instead, and **Hardware Baseline in kWh** sets the counter reading a Daily sensor counts from.
+- **Reset all panel energy sensors** (`ldata.reset_panel_energy`): resets every Daily and lifetime energy sensor of one WHEM panel at once. Use it after a panel factory reset, when all its energy counters drop to zero together. Under **Panel device**, choose any device of that panel: the panel, one of its breakers or a CT clamp.
+
 ## Options
 
-Addon is auto reloading on submit.
+The integration reloads by itself when you save.
 - HA Inform Rate (Seconds)
   - How often to update sensors in Home Assistant (2-600 seconds). Lower values = more responsive but higher system load and DB writes.
  
-  - The older 1.x you could adjust the "polling rate" or how often to ask Leviton for new data, with Websocket you ask once and it turns on a fuacet of data, as any value changes it's past back to you (@ .5-1 sec rate) so the 'HA infrom rate' listens to the stream but only passes values to HA for DB writing at the rate you set.
+  - In the older 1.x you could adjust the "polling rate", how often to ask Leviton for new data. With the WebSocket you ask once and Leviton turns on a faucet of data: any value that changes is passed back to you (at about a 0.5-1 second rate). So the HA Inform Rate listens to the stream but only passes values to Home Assistant for database writing at the rate you set.
 
 - 120/208V Network Service (Apartment/Condo) (default off)
   - Enable this ONLY if you live in an apartment or building with a 120/208V Network setup. This correctly calculates 2-pole breaker voltages using 208V math instead of 240V. Do not enable this for a standard residential house.
@@ -416,11 +479,14 @@ Addon is auto reloading on submit.
 - Sub-panels (shown with two or more load centers)
   - For a load center that is fed from a breaker in another one, the breaker that feeds it. See [Sub-panels](#sub-panels).
 
+- Gap Handling and Gap Threshold (mins)
+  - For panels where the daily energy is worked out from power over time: how a breaker's Daily energy counts a gap with no data. **Skip** (the default) adds nothing for the gap, **Extrapolate** assumes the last known power continued, and **Average** uses the mean of the last power and the one when data returned. The threshold (1-30 minutes) is how long without data counts as a gap.
+
 - Log General Integration Errors
   - Integration crashes or web errors
 
-- Log Data Validation Warning (Spikes/Resets)
-  - Outputs Warnings of Data inconsistancies from Leviton to log
+- Log Data Value Warnings (Spikes/Resets)
+  - Outputs warnings of data inconsistencies from Leviton to the log
 
 - Log Raw WebSocket String
   - Log the exact, unparsed JSON string received directly from the Leviton WebSocket (WARNING: Contains unredacted tokens/IDs).
@@ -429,13 +495,19 @@ Addon is auto reloading on submit.
   - Log the complete parsed data dictionary (after redaction) that the integration retains from the API/WebSocket.
 
 - Enable Specific Field Logging
-  - Outputs any specified field to log (field names can be seen by breifly enabling and looking at "Log Full WebSocket Data")
+  - Outputs any specified field to the log. Enter the field names under **Fields to Log**, separated by commas. The field names can be seen by briefly enabling **Log All Parsed Data** and looking in the log.
 
 <img width="548" height="914" alt="options" src="https://github.com/user-attachments/assets/4d756e48-0c5e-4a97-8a2f-073d1a97f563" />
 
 <br>
 <br>
 <br>
+
+## Troubleshooting
+
+- To report a problem, open an [issue](https://github.com/rwoldberg/ldata-ha/issues) with the integration's diagnostics: **Settings > Devices & Services > Leviton LDATA**, the three dots next to the entry, **Download diagnostics**. Account details are left out of it.
+- To see what Leviton sends, turn on one of the logging options above for a short while and look in **Settings > System > Logs**. **Log Raw WebSocket String** is not redacted: remove tokens and device ids before sharing it.
+- If an energy sensor is stuck or wrong after a hub reset, see [Actions](#actions).
 
 # Known Issues (Leviton Lacking support)
 

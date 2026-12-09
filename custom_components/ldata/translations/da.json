@@ -86,6 +86,10 @@
                     "sub_panels": {
                         "name": "Undertavler",
                         "description": "Hvis en eltavle forsynes fra en automatsikring i en anden eltavle, skal du vælge den automatsikring ud for tavlens navn. Automatsikringen viser derefter undertavlens aktuelle belastning og fører videre til undertavlen. Hvis automatsikringen ikke er en smart automatsikring, skal du angive dens størrelse i feltet, der ender på (Amps), under den, så kortet kan vise, hvor meget af den undertavlen bruger."
+                    },
+                    "breaker_ratings": {
+                        "name": "Mærkestrøm for målte automatsikringer",
+                        "description": "Leviton gemmer ingen mærkestrøm for en almindelig automatsikring, som Metering Accessories måler, og tilbehørets egen mærkestrøm siger intet om automatsikringen. Skriv automatsikringens rigtige størrelse i feltet, der ender på (Amps), ud for dens navn, så tegner kortet den som én automatsikring med den værdi."
                     }
                 }
             }

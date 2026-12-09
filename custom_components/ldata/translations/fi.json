@@ -86,6 +86,10 @@
                     "sub_panels": {
                         "name": "Alakeskukset",
                         "description": "Jos sähkökeskusta syötetään toisen sähkökeskuksen johdonsuojasta, valitse kyseinen johdonsuoja keskuksen nimen kohdalta. Johdonsuoja näyttää sen jälkeen alakeskuksen reaaliaikaisen kuorman, ja siitä pääsee alakeskukseen. Jos johdonsuoja ei ole älyjohdonsuoja, anna sen koko alla olevaan kenttään, joka päättyy (Amps), jotta kortti voi näyttää, kuinka suuren osan siitä alakeskus käyttää."
+                    },
+                    "breaker_ratings": {
+                        "name": "Mitattujen johdonsuojien nimellisvirrat",
+                        "description": "Leviton ei tallenna nimellisvirtaa tavalliselle johdonsuojalle, jota Metering Accessories mittaa, eikä lisälaitteen oma nimellisvirta kerro johdonsuojasta mitään. Kirjoita johdonsuojan todellinen koko sen nimen vieressä olevaan kenttään, joka päättyy merkintään (Amps), niin keskuksen kortti piirtää sen yhtenä johdonsuojana tällä nimellisvirralla."
                     }
                 }
             }

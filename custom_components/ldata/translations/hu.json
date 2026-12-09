@@ -86,6 +86,10 @@
                     "sub_panels": {
                         "name": "Alelosztók",
                         "description": "Ha egy elosztótáblát egy másik elosztótábla megszakítója táplál, válassza ki azt a megszakítót a neve mellett. Ezután az a megszakító mutatja az alelosztó élő terhelését, és onnan megnyitható az alelosztó. Ha ez a megszakító nem okos megszakító, adja meg a névleges áramát az alatta lévő, (Amps) végű mezőben, hogy a kártya megmutathassa, mennyit használ belőle az alelosztó."
+                    },
+                    "breaker_ratings": {
+                        "name": "Mért megszakítók névleges árama",
+                        "description": "A Leviton nem tárol névleges áramot azokhoz a hagyományos megszakítókhoz, amelyeket Metering Accessories mér, és a kiegészítő saját névleges árama semmit sem mond a megszakítóról. Írja be a megszakító valódi értékét a neve melletti, (Amps) végű mezőbe, és az elosztótábla kártyája egyetlen megszakítóként rajzolja meg ezzel a névleges árammal."
                     }
                 }
             }

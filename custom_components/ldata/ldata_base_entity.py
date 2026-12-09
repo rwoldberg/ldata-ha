@@ -3,7 +3,7 @@
 from homeassistant.core import callback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import PANEL_SUBENTRY_TYPE
+from .const import METERING_ACCESSORY_MODEL, PANEL_SUBENTRY_TYPE
 from .coordinator import LDATAUpdateCoordinator
 
 
@@ -70,11 +70,6 @@ POWERED_REMOTE_STATES = frozenset(
         "UNKNOWN",
     }
 )
-
-# Model of Leviton's Metering Accessory: it meters a standard breaker and has
-# nothing to switch.
-METERING_ACCESSORY_MODEL = "LSBMA"
-
 
 def is_breaker_on(data: dict) -> bool:
     """Return whether a breaker's raw state fields indicate it's manually on.

@@ -86,6 +86,10 @@
                     "sub_panels": {
                         "name": "Onderverdelers",
                         "description": "Als een groepenkast wordt gevoed vanuit een automaat in een andere groepenkast, kies die automaat dan naast de naam. Die automaat toont daarna de actuele belasting van de onderverdeler en brengt je ernaartoe. Is die automaat geen slimme automaat, vul dan de grootte in het veld eronder in dat eindigt op (Amps), zodat de kaart kan tonen hoeveel ervan de onderverdeler gebruikt."
+                    },
+                    "breaker_ratings": {
+                        "name": "Nominale stroom van gemeten automaten",
+                        "description": "Leviton slaat geen nominale stroom op voor een gewone automaat die Metering Accessories meten, en de nominale stroom van het accessoire zegt niets over de automaat. Vul de werkelijke grootte van de automaat in het veld dat eindigt op (Amps) naast de naam in, dan tekent de groepenkastkaart hem als één automaat met die nominale stroom."
                     }
                 }
             }

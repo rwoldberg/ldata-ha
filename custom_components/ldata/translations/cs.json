@@ -86,6 +86,10 @@
                     "sub_panels": {
                         "name": "Podružné rozvaděče",
                         "description": "Pokud je rozvaděč napájen z jističe v jiném rozvaděči, vyberte tento jistič u jeho názvu. U tohoto jističe se pak zobrazuje aktuální zatížení podružného rozvaděče a lze z něj na podružný rozvaděč přejít. Pokud tento jistič není chytrý jistič, zadejte jeho jmenovitý proud do pole končícího (Amps) pod ním, aby karta mohla ukázat, jakou část z něj podružný rozvaděč využívá."
+                    },
+                    "breaker_ratings": {
+                        "name": "Jmenovité proudy měřených jističů",
+                        "description": "Leviton neuchovává jmenovitý proud u běžného jističe, který měří Metering Accessories, a jmenovitý proud samotného příslušenství o jističi nic neříká. Do pole končícího na (Amps) u názvu jističe zadejte jeho skutečnou velikost a karta rozvaděče jej pak vykreslí jako jeden jistič s touto hodnotou."
                     }
                 }
             }

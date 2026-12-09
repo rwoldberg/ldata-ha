@@ -22,7 +22,7 @@ from .const import (
     HW_COUNTER_DECREASE_TOLERANCE_KWH, HW_COUNTER_DEFAULT_RATING_A,
     HW_COUNTER_DEMOTE_EVIDENCE, HW_COUNTER_EVIDENCE_SPACING_S,
     HW_COUNTER_MIN_PLAUSIBLE_KWH,
-    HW_COUNTER_POWER_MARGIN, HW_COUNTER_TRANSIENT_KWH,
+    HW_COUNTER_POWER_MARGIN, HW_COUNTER_TRANSIENT_KWH, METERING_ACCESSORY_MODEL,
     DEVICE_TYPE_BRIDGE, is_decora_bridge,
 )
 
@@ -177,6 +177,18 @@ def _panel_firmware_versions(panel: dict) -> tuple[str, str | None]:
     ):
         available = panel.get("updateVersion")
     return installed, available or None
+
+
+def _breaker_rating(model: typing.Any, rating: typing.Any) -> typing.Any:
+    """Return the rating of a breaker, or None where Leviton has none to give.
+
+    A Metering Accessory reports its own currentRating (125 A), not the rating
+    of the standard breaker it meters, so drawing it as the breaker's rating
+    would be wrong; the breaker's real size is not stored anywhere.
+    """
+    if str(model or "").upper() == METERING_ACCESSORY_MODEL:
+        return None
+    return rating
 
 
 # The firmware a breaker runs as separate images, each with the version
@@ -406,9 +418,7 @@ class LDATAService:
     def _check_rate_limit(self) -> None:
         """Enforces a 10-second wait between login attempts."""
         with LDATAService._login_rate_limit_lock:
-            # Monotonic: a wall clock set back would otherwise make this
-            # wait as long as the clock moved, with the lock held.
-            current_time = time.monotonic()
+            current_time = time.time()
 
             time_since_last_attempt = current_time - LDATAService._last_login_attempt_time
 
@@ -418,7 +428,7 @@ class LDATAService:
                 # This is running in an executor job, so time.sleep is OK.
                 time.sleep(wait_time)
 
-            LDATAService._last_login_attempt_time = time.monotonic()
+            LDATAService._last_login_attempt_time = time.time()
 
     def _pause(self, seconds: float) -> None:
         """time.sleep(), cut short at this thread's status() deadline if it has one."""
@@ -705,11 +715,9 @@ class LDATAService:
         for item in result_json:
             if "residentialAccountId" in item:
                 self.account_id = item["residentialAccountId"]
-                if self.account_id:
+                if self.account_id is not None:
                     break
-        # account_id starts out "", so "is not None" took a list that names
-        # no account as having one.
-        if self.account_id:
+        if self.account_id is not None:
             # Save the userId if we just got it
             if "userId" in result_json[0]:
                 self.userid = result_json[0]["userId"]
@@ -1836,6 +1844,8 @@ class LDATAService:
         for raw_key, cached_key in metadata_fields.items():
             if raw.get(raw_key) is not None:
                 existing[cached_key] = raw[raw_key]
+        if "currentRating" in raw or "model" in raw:
+            existing["rating"] = _breaker_rating(existing.get("model"), existing.get("rating"))
         if "firmwareVersionMeter" in raw or any(key in raw for key in BREAKER_FIRMWARE_FIELDS):
             _apply_breaker_firmware(existing, raw)
 
@@ -2126,10 +2136,7 @@ class LDATAService:
         if panels_json is None:
             _LOGGER.warning(f"[v{self.version}] No panels found or API returned no panel data.")
 
-        # Published only once complete, below: the WebSocket and the poll
-        # merges replace status_data with updated copies, and a copy taken
-        # before the Decora devices were added would lose them for good.
-        result = self.parse_panels(panels_json, publish=False)
+        result = self.parse_panels(panels_json)
 
         # Fetch Decora Smart Wi-Fi devices (iotSwitches), if enabled — most
         # LDATA accounts have none, so this is opt-in rather than always-on.
@@ -2177,7 +2184,6 @@ class LDATAService:
             result["rooms"] = {}
 
         result[self.INCOMPLETE_FETCHES] = sorted(self._incomplete_fetches)
-        self.status_data = result
         return result
 
     @staticmethod
@@ -2270,8 +2276,8 @@ class LDATAService:
 
         return fields
 
-    def parse_panels(self, panels_json, publish: bool = True) -> object:
-        """Parse the panel json data, and publish it as status_data unless told not to."""
+    def parse_panels(self, panels_json) -> object:
+        """Parse the panel json data."""
         status_data: dict[str, typing.Any] = {}
         breakers: dict[str, typing.Any] = {}
         cts: dict[str, typing.Any] = {}
@@ -2456,6 +2462,7 @@ class LDATAService:
             totalPower = 0.0
             if "residentialBreakers" in panel and panel["residentialBreakers"]: # Add check
                 dumb_breakers = []
+                metered_breakers = []
                 for breaker in panel["residentialBreakers"]:
                     if (
                         breaker.get("model") is not None
@@ -2467,7 +2474,7 @@ class LDATAService:
                             continue
                         breaker_data = {}
                         breaker_data["panel_id"] = panel["id"]
-                        breaker_data["rating"] = breaker.get("currentRating")
+                        breaker_data["rating"] = _breaker_rating(breaker.get("model"), breaker.get("currentRating"))
                         breaker_data["position"] = breaker.get("position")
                         # Entity names are built from the name and each
                         # entity's leg from the pole count, so a null in
@@ -2629,8 +2636,26 @@ class LDATAService:
                         # (model LSBMA). Leviton keeps it as a NONE-2 record
                         # that names its two accessories; the accessories are
                         # in this list as breakers of their own, and they are
-                        # what is metered, so this record adds nothing. It is
-                        # not unmonitored either.
+                        # what is metered, so this record adds no entities. It
+                        # is not unmonitored either, and it is what the panel
+                        # card draws, as one breaker, in place of the
+                        # accessories: it is the one that has the name, the
+                        # position and the poles.
+                        accessories = [
+                            accessory
+                            for accessory in (breaker.get("lsbmaId"), breaker.get("lsbmaId2"))
+                            if accessory
+                        ]
+                        if accessories and breaker.get("id") and breaker.get("position") is not None:
+                            metered_breakers.append(
+                                {
+                                    "id": breaker["id"],
+                                    "name": breaker.get("name") or "Metered Breaker",
+                                    "position": breaker["position"],
+                                    "poles": breaker.get("poles") or 2,
+                                    "accessories": accessories,
+                                }
+                            )
                         continue
                     else:
                         # Physically present but non-smart ("dumb") breaker —
@@ -2647,6 +2672,7 @@ class LDATAService:
                             }
                         )
                 panel_data["dumb_breakers"] = dumb_breakers
+                panel_data["metered_breakers"] = metered_breakers
             status_data[panel["id"] + "totalPower"] = totalPower
             
             # Detect hardware energy counters for this panel.
@@ -2709,8 +2735,7 @@ class LDATAService:
                 self._panel_needs_breaker_poll[panel["id"]] = panel_breaker_count > 0
         
         # Save cache for WS
-        if publish:
-            self.status_data = status_data
+        self.status_data = status_data
         status_data["breakers"] = breakers
         status_data["cts"] = cts
         status_data["panels"] = panels
@@ -3944,6 +3969,15 @@ class LDATAService:
                     }
                 ) as session:
                     
+                    # Get ALL panels with their types for bandwidth keepalive
+                    panel_info = []
+                    if self.status_data and self.status_data.get("panels"):
+                        panel_info = [
+                            (p.get("id"), p.get("panel_type", "WHEMS"))
+                            for p in self.status_data["panels"]
+                            if p.get("id")
+                        ]
+                    
                     try:
                         # Compression intentionally disabled: permessage-deflate
                         # routes sends through aiohttp's shielded background-task
@@ -4061,34 +4095,18 @@ class LDATAService:
                                 pass
                             continue
 
-                        # 3. Build and send subscriptions ONCE
-                        retry_count = 0
-                        while not self.status_data and retry_count < 5:
-                            await asyncio.sleep(2)
-                            retry_count += 1
-                        if not self.status_data:
-                            # Subscribing now would leave this connection
-                            # without its panels, breakers and CTs, and its
-                            # keepalives without a panel, for its whole life.
-                            # A slow first status() is normal: try again after
-                            # the backoff, without a warning.
-                            _LOGGER.debug(
-                                f"[v{self.version}] No panel data to subscribe to yet. "
-                                f"Reconnecting in {connect_wait}s"
-                            )
-                            continue
-                        panel_info = [
-                            (p.get("id"), p.get("panel_type", "WHEMS"))
-                            for p in self.status_data.get("panels", [])
-                            if p.get("id")
-                        ]
-
                         # Keepalive requests only for a session that became
                         # ready: a socket the server closes right away would
                         # otherwise cost a bandwidth PUT and a heartbeat
                         # per attempt.
                         await self._ws_bandwidth_put(session, panel_info)
                         await self._ws_apiversion_heartbeat(session)
+                        
+                        # 3. Build and send subscriptions ONCE
+                        retry_count = 0
+                        while not self.status_data and retry_count < 5:
+                            await asyncio.sleep(2)
+                            retry_count += 1
 
                         subscriptions = self._ws_build_subscriptions()
 

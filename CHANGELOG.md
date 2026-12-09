@@ -4,10 +4,14 @@ All notable changes to the Leviton LDATA integration are documented here.
 
 ## 2.1.1 - Unreleased
 
+### Added
+- **The size of a breaker that Metering Accessories meter, in the integration's options.** Leviton stores no rating for such a breaker. Under **Metered breaker ratings**, enter its size in amps in the field named after it (its load center, its slot numbers and its name), and every card shows it, on the sidebar page and on dashboards. A card can also set it in YAML, for any breaker, with `breaker_ratings` (a `breaker_position` and a `rating`); that wins over the options. (#131)
+
+### Changed
+- **The panel card draws a breaker that Metering Accessories meter as the one breaker it is.** Its two accessories were drawn as two 1-pole breakers. They are now one 2-pole breaker in the breaker's own position, with its name. Its label shows the power of both poles added up and the mean of their currents, as a smart 2-pole breaker does, and its detail sheet adds up their energy and lists the second accessory's own entities. The accessories stay devices of their own, with their own entities, so the added-up values exist in the card only. The panel's Cloud Connected entity lists these breakers as `metered_breakers`; a card that doesn't find them draws the accessories as before. Untested on real hardware: made from the record of an LWHEM with one such breaker. (#131)
+
 ### Fixed
-- **Decora devices no longer stop updating after a restart.** The integration shared its device data before it had added the Decora devices, and a WebSocket update that arrived in between dropped them until the next reload, leaving the Decora entities unavailable. The data is now shared only once complete. At startup the WebSocket also no longer subscribes before the panels are known: if the first refresh was still running 10 seconds after it connected, it subscribed without the panels, breakers and CTs and sent its keepalive to no panel, until it reconnected up to 55 minutes later. It now reconnects shortly after instead. (#127)
-- **Setting the system clock no longer stops energy counting or stalls the login.** Energy worked out from power over time, and the wait between logins, were measured with the system clock. When the clock was set back, for example by an NTP correction, the energy sensors counted nothing until the clock caught up, and the next login could wait as long as the clock had moved. A small step forward was counted as energy used. Both now use a clock that only moves forward. (#128)
-- **An account whose permissions name no account is no longer taken as having one.** Setup then asked Leviton for residences with an empty account id and cleared the stored token on the failure; it now reports that it could not get the account. (#129)
+- **A breaker that Metering Accessories meter no longer shows its accessory's 125 A as its rating.** The accessory reports its own rating, which says nothing about the breaker it meters, and the card printed it on the breaker. The breaker now has no rating unless you give one, and a sub-panel it feeds no longer takes 125 A as the size of its feeder. (#131)
 
 ## 2.1.0 - 2026-11-18
 

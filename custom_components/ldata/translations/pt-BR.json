@@ -86,6 +86,10 @@
                     "sub_panels": {
                         "name": "Quadros secundários",
                         "description": "Se um quadro de distribuição for alimentado por um disjuntor de outro quadro, escolha esse disjuntor ao lado do nome do quadro. Esse disjuntor passa a mostrar a carga em tempo real do quadro secundário e dá acesso a ele. Se esse disjuntor não for inteligente, informe a capacidade dele no campo terminado em (Amps) logo abaixo, para que o cartão mostre quanto dele o quadro secundário usa."
+                    },
+                    "breaker_ratings": {
+                        "name": "Corrente nominal dos disjuntores medidos",
+                        "description": "A Leviton não guarda a corrente nominal de um disjuntor padrão medido por Metering Accessories, e a corrente nominal do próprio acessório não diz nada sobre o disjuntor. Digite o tamanho real do disjuntor no campo que termina em (Amps) ao lado do nome dele, e o cartão do quadro o desenhará como um único disjuntor com essa corrente nominal."
                     }
                 }
             }
