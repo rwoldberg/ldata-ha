@@ -2448,6 +2448,16 @@ class LDATABreakerEnergyUsageSensor(LDATAEntity, SensorEntity, RestoreEntity):
                     # the breaker's key changed): it has booked at least
                     # ``total`` since, and nothing is known of the part
                     # before. Credit that only.
+                    #
+                    # A new ledger that has already booked past the
+                    # anchor's total is not noticed: it credits
+                    # ``total - start_total``, less than was booked, by
+                    # at most ``start_total``. It never credits more: a
+                    # new ledger takes no history before its first
+                    # delta (``history_floor``), so ``total`` is at most
+                    # what it booked since the reset. A store id would
+                    # close the gap, but needs restore and migration
+                    # rules that cost more than the gap.
                     start_total = 0.0
                 credit = (total - start_total) - max(0.0, self._state - start_state)
                 if credit > 0:

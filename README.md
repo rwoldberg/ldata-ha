@@ -450,6 +450,8 @@ Two actions, under **Developer tools > Actions** or in automations, repair energ
 - **Reset energy sensor baseline** (`ldata.reset_energy_baseline`): resets one stuck energy sensor. Choose the sensor under **Entity**. A lifetime sensor (Consumption or Import) accepts the next reading from Leviton, and a Daily sensor starts again from the current readings. **New value in kWh** forces a value instead, and **Hardware Baseline in kWh** sets the counter reading a Daily sensor counts from.
 - **Reset all panel energy sensors** (`ldata.reset_panel_energy`): resets every Daily and lifetime energy sensor of one WHEM panel at once. Use it after a panel factory reset, when all its energy counters drop to zero together. Under **Panel device**, choose any device of that panel: the panel, one of its breakers or a CT clamp.
 
+A sensor on an LDATA panel that follows the hourly ledger (see **Energy Tracking Mode**) is handled differently by both actions. Its Lifetime sensor has nothing to reset, because the ledger is built from hourly values that a panel reset does not change, and the log says so. Its Daily sensor is set to the ledger's total for the day instead of starting again from zero.
+
 ## Options
 
 The integration reloads by itself when you save.
@@ -484,6 +486,7 @@ The integration reloads by itself when you save.
   - Auto: a panel uses its lifetime counters until its values show they are hourly deltas (they drop again and again, which a lifetime counter never does, in 3 different hours). This can take most of a day: a quiet panel shows no drops, so it takes loads switching on and off. Drops count for 7 days, and a restart or reload of the integration (saving its options reloads it) before the switch starts the count over. From then on its consumption energy comes from an hourly ledger that also fills missed hours from the Leviton energy history. The Lifetime and Daily sensors continue from where they were, and add the energy the ledger booked in the hours before the switch that they had not counted. The result is remembered across restarts and shown in the diagnostics (`energy_tracking`).
   - Hourly deltas: always use the hourly ledger. Lifetime counter: never use it (the behaviour before the ledger existed).
   - On a DAU, or another hub you know sends hourly deltas, choose Hourly deltas to skip the wait.
+  - On a panel that follows the ledger, energy appears about an hour late: each hour is booked from the hub's report at the start of the next. The Daily sensors start a new day at 01:00 instead of 00:00, when the last hour of the day has arrived. A breaker's Import sensors count only breakers set as Solar in the Leviton app.
   - WHEM panels ignore this setting.
 - Gap Handling and Gap Threshold (mins)
   - For panels where the daily energy is worked out from power over time: how a breaker's Daily energy counts a gap with no data. **Skip** (the default) adds nothing for the gap, **Extrapolate** assumes the last known power continued, and **Average** uses the mean of the last power and the one when data returned. The threshold (1-30 minutes) is how long without data counts as a gap.
