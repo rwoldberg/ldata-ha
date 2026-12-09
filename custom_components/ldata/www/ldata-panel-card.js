@@ -67,6 +67,14 @@
  *       rating: 50             # optional — Leviton reports none for dumb breakers
  *       view_path: /lovelace/casita   # optional — navigate here instead of
  *                                     # opening the sub-panel in a dialog
+ *   breaker_ratings:           # optional — the size, in amps, to print on a
+ *                              # breaker. Leviton stores no rating for a standard
+ *                              # breaker that Metering Accessories meter (and
+ *                              # none for an unmonitored one), so none is shown
+ *                              # for it; this adds it. The size given wins over
+ *                              # the one Leviton reports.
+ *     - breaker_position: 1
+ *       rating: 100
  *
  * This file also defines <ldata-sidebar-panel>, the page the integration can
  * add to Home Assistant's sidebar (its "Show the load center in the sidebar"
@@ -243,8 +251,8 @@ function fallbackRole(match, entityIds, role, test) {
 // page, and in this browser's storage, so that a page opened during an
 // outage can still draw the panel. Nothing is kept that the states don't
 // already carry.
-const BREAKER_LAYOUT = ["position", "poles", "model", "hardware", "rating", "canRemoteOn", "leg"];
-const PANEL_LAYOUT = ["orientation", "panel_size", "dumb_breakers", "sub_panels", "fed_from", "load_capacity", "panel_type"];
+const BREAKER_LAYOUT = ["id", "position", "poles", "model", "hardware", "rating", "canRemoteOn", "leg"];
+const PANEL_LAYOUT = ["orientation", "panel_size", "dumb_breakers", "metered_breakers", "sub_panels", "fed_from", "load_capacity", "panel_type"];
 const LAYOUT_STORE = "ldata.layout.v1."; // + the panel's device id
 const layouts = new Map(); // entity id -> what its state last carried, and the handle seen then
 const layoutSeen = new Map(); // entity id -> the state object that was read
@@ -331,6 +339,66 @@ const numOrNull = (v) => {
   const n = Number(v);
   return v === null || v === undefined || v === "" || !Number.isFinite(n) ? null : n;
 };
+
+// The amps the user gave breakers by position (the card's breaker_ratings),
+// ignoring entries without a position or with a rating that is not above 0.
+function givenRatings(list) {
+  const given = new Map();
+  for (const entry of Array.isArray(list) ? list : []) {
+    const position = numOrNull(entry && entry.breaker_position);
+    const rating = numOrNull(entry && entry.rating);
+    if (position !== null && rating !== null && rating > 0) given.set(position, rating);
+  }
+  return given;
+}
+
+// A standard breaker that Metering Accessories meter has no device of its own:
+// each accessory is a breaker device (one per pole) that Leviton places at the
+// breaker's position and, for the second pole, two positions further. The
+// integration lists the breaker on the panel's Cloud Connected entity
+// (metered_breakers: its position, poles, name, the size the user gave and the
+// ids of its accessories). This draws it as the one breaker it is, in place of
+// its accessories: the first one's device carries the slot, and the others
+// are kept as `pair`, whose readings are added to it.
+function mergeMetered(slots, metered) {
+  const byAccessory = new Map();
+  for (const m of Array.isArray(metered) ? metered : []) {
+    if (!m || !Array.isArray(m.accessories)) continue;
+    for (const id of m.accessories) byAccessory.set(id, m);
+  }
+  if (!byAccessory.size) return slots;
+  const parts = new Map(); // metered breaker -> the slots of its accessories
+  const rest = [];
+  for (const s of slots) {
+    const m = s.kind === "smart" ? byAccessory.get(s.breakerId) : undefined;
+    if (!m) {
+      rest.push(s);
+    } else if (parts.has(m)) {
+      parts.get(m).push(s);
+    } else {
+      parts.set(m, [s]);
+    }
+  }
+  for (const [m, found] of parts) {
+    found.sort((a, b) => a.position - b.position);
+    const [first, ...pair] = found;
+    const position = numOrNull(m.position);
+    const poles = Number(m.poles) === 1 ? 1 : 2;
+    const rating = numOrNull(m.rating);
+    rest.push({
+      ...first,
+      position: position === null ? first.position : position,
+      poles,
+      // Plain and, as an accessory can't be switched back on, without the OFF LED.
+      face: first.gen1 ? "s1" : "s",
+      name: m.name || first.name,
+      deviceName: first.name,
+      rating: rating !== null && rating > 0 ? rating : null,
+      pair,
+    });
+  }
+  return rest;
+}
 
 // "ManualON" -> "Manual on", "OverCurrent" -> "Over current"
 // "GFCIErrorPhase2Failed" -> "GFCI error phase 2 failed": Leviton's own names
@@ -852,6 +920,7 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
       // panel's own reported orientation".
       ...config,
       sub_panels: Array.isArray(config.sub_panels) ? config.sub_panels : [],
+      breaker_ratings: Array.isArray(config.breaker_ratings) ? config.breaker_ratings : [],
     };
     this._disc = null;
     this._structKey = null;
@@ -1254,6 +1323,20 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
     return s ? numOrNull(s.state) : null;
   }
 
+  // The readings of several entities added up, or null when none has one: a
+  // breaker that two Metering Accessories meter is the sum of its two poles.
+  _sum(eids) {
+    const values = eids.map((eid) => this._num(eid)).filter((v) => v !== null);
+    return values.length ? values.reduce((a, b) => a + b, 0) : null;
+  }
+
+  // Their mean, as a 2-pole breaker's current is (the integration reports it
+  // that way), or null when none has one.
+  _mean(eids) {
+    const values = eids.map((eid) => this._num(eid)).filter((v) => v !== null);
+    return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  }
+
   // ── Discovery (registry-driven, cached until the registry changes) ──
 
   _discover(hass) {
@@ -1392,7 +1475,7 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
 
     const rotate = this._upsideDown(ca);
 
-    const slots = [];
+    let slots = [];
     const taken = new Set();
     const linkByPos = new Map(d.links.map((l) => [l.position, l]));
     for (const b of d.breakers) {
@@ -1419,6 +1502,7 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
         hasAf: look === "a" || look === "d",
         hasGf: look === "g" || look === "d",
         deviceId: b.deviceId,
+        breakerId: a.id || null,
         name: b.name || a.friendly_name || this._t("card.name.breaker"),
         rating: numOrNull(a.rating),
         model: a.model || null,
@@ -1448,6 +1532,14 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
         rating: link ? link.rating : null,
         link,
       });
+    }
+
+    // A breaker that Metering Accessories meter: one breaker, not its accessories.
+    slots = mergeMetered(slots, ca.metered_breakers);
+    // The sizes this card was given win over the ones Leviton and the options say.
+    const given = givenRatings(cfg.breaker_ratings);
+    for (const s of slots) {
+      if (given.has(s.position)) s.rating = given.get(s.position);
     }
 
     // Open positions become blank twist-outs, so the drawing keeps the
@@ -1522,6 +1614,7 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
         p.slot.rating,
         p.slot.deviceId || "",
         p.slot.roles ? !!p.slot.roles.power : 0,
+        p.slot.pair ? p.slot.pair.map((x) => x.deviceId) : 0,
         p.slot.link ? [p.slot.link.deviceId, p.slot.link.name, p.slot.link.viewPath] : 0,
       ]),
     ]);
@@ -1641,8 +1734,10 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
     const afCause = lit && cause.key === "miswire" && !s.hasGf ? cause.gf : lit ? cause.af : null;
     s.ledAf = !s.hasAf ? "off" : failed ? "fast" : lit ? rate(afCause) : ident;
     s.ledGf = !s.hasGf ? "off" : failed ? "fast" : lit ? rate(cause.gf) : ident;
-    s.watts = cfg.show_power ? this._num(r.watts) : null;
-    s.amps = cfg.show_power ? this._num(r.amps) : null;
+    // A breaker metered by two accessories reads as both of its poles.
+    const poles = [r, ...(s.pair || []).map((x) => x.roles)];
+    s.watts = cfg.show_power ? this._sum(poles.map((x) => x.watts)) : null;
+    s.amps = cfg.show_power ? this._mean(poles.map((x) => x.amps)) : null;
 
     const alarms = [];
     if (cfg.show_alarms) {
@@ -2686,10 +2781,18 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
       [
         d("energy"),
         [
-          { label: d("today"), eid: r.dailyConsumption },
-          { label: d("today_import"), eid: r.dailyImport },
-          { label: d("lifetime"), eid: r.consumption },
-          { label: d("lifetime_import"), eid: r.import },
+          { label: d("today"), eid: r.dailyConsumption, plus: (s.pair || []).map((x) => x.roles.dailyConsumption) },
+          { label: d("today_import"), eid: r.dailyImport, plus: (s.pair || []).map((x) => x.roles.dailyImport) },
+          { label: d("lifetime"), eid: r.consumption, plus: (s.pair || []).map((x) => x.roles.consumption) },
+          { label: d("lifetime_import"), eid: r.import, plus: (s.pair || []).map((x) => x.roles.import) },
+          // A breaker that two accessories meter: the rows above add both
+          // poles up, and the other accessory's own are here.
+          ...(s.pair || []).flatMap((x) => [
+            { label: `${d("today")} · ${d("second_pole")}`, eid: x.roles.dailyConsumption },
+            { label: `${d("today_import")} · ${d("second_pole")}`, eid: x.roles.dailyImport },
+            { label: `${d("lifetime")} · ${d("second_pole")}`, eid: x.roles.consumption },
+            { label: `${d("lifetime_import")} · ${d("second_pole")}`, eid: x.roles.import },
+          ]),
         ],
       ],
       [
@@ -2700,7 +2803,7 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
           { label: this._t("card.alarm.over_voltage"), eid: r.overVoltage, kind: "problem" },
           { label: this._t("card.alarm.under_voltage"), eid: r.underVoltage, kind: "problem" },
           { label: d("operational_state"), eid: r.operationalState, kind: "opstate" },
-          is2p
+          is2p && !s.pair
             ? { label: d("second_pole"), eid: r.operationalState, attr: "second_pole_state", fmt: raw, tone: (v) => (v === "Normal" ? "good" : opIsFine(v) ? "" : "bad") }
             : null,
         ],
@@ -2709,7 +2812,7 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
         d("diagnostics"),
         [
           { label: d("breaker_state"), eid: r.breakerState, kind: "raw" },
-          is2p ? { label: d("second_pole"), eid: r.breakerState, attr: "second_pole_state", fmt: raw } : null,
+          is2p && !s.pair ? { label: d("second_pole"), eid: r.breakerState, attr: "second_pole_state", fmt: raw } : null,
           { label: d("remote_state"), eid: r.breakerState, attr: "remote_state", fmt: raw },
           { label: d("previous_state"), eid: r.breakerState, attr: "previous_state", fmt: raw },
           { label: d("change_reason"), eid: r.breakerState, attr: "change_reason", fmt: raw },
@@ -2724,7 +2827,8 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
         d("device"),
         [
           { label: d("model"), eid: r.status, attr: "model" },
-          { label: d("rating"), eid: r.status, attr: "rating", fmt: (v) => (v != null ? `${v} A` : "—") },
+          // The slot's own size: the user's, for a breaker Leviton has none for.
+          { label: d("rating"), eid: r.status, attr: "rating", fmt: (v) => (s.rating || v != null ? `${s.rating || v} A` : "—") },
           { label: d("remote_reset"), eid: r.status, attr: "canRemoteOn", fmt: (v) => d(v === true ? "remote_reset_yes" : "remote_reset_no") },
           { label: d("firmware"), eid: r.status, attr: "firmware" },
           { label: d("hardware"), eid: r.status, attr: "hardware" },
@@ -2733,7 +2837,16 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
         ],
       ],
     ];
-    const others = (s.others || []).map((eid) => ({ label: this._friendly(eid, s.name), eid }));
+    // An entity is named after its device ("Inlaw Suite Lifetime"), which for
+    // a breaker that accessories meter is an accessory's, not the breaker's.
+    const others = (s.others || []).map((eid) => ({ label: this._friendly(eid, s.deviceName || s.name), eid }));
+    for (const x of s.pair || []) {
+      // Its energy has rows of its own above; the rest of what it has is here.
+      const shown = new Set([x.roles.dailyConsumption, x.roles.dailyImport, x.roles.consumption, x.roles.import]);
+      for (const eid of [...Object.values(x.roles), ...(x.others || [])]) {
+        if (eid && !shown.has(eid)) others.push({ label: `${d("second_pole")}: ${this._friendly(eid, x.name)}`, eid });
+      }
+    }
     if (others.length) sections.push([d("other_entities"), others]);
 
     this._detailRowDefs = [];
@@ -2860,8 +2973,9 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
     }
 
     // Live
-    const w = s.roles.watts ? this._num(s.roles.watts) : null;
-    const a = s.roles.amps ? this._num(s.roles.amps) : null;
+    const poles = [s.roles, ...(s.pair || []).map((x) => x.roles)];
+    const w = this._sum(poles.map((x) => x.watts));
+    const a = this._mean(poles.map((x) => x.amps));
     if (els.w) this._set(c, "w", w, () => (els.w.innerHTML = w === null ? "—" : `${this._nf(0).format(w)}<small>W</small>`));
     if (els.a) this._set(c, "a", a, () => (els.a.innerHTML = a === null ? "—" : `${this._nf(1).format(a)}<small>A</small>`));
     if (els.load) {
@@ -2880,7 +2994,12 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
       let text;
       let tone = "";
       if (!stateObj) text = "—";
-      else if (def.attr) {
+      else if (def.plus && def.plus.some(Boolean)) {
+        // Added up with the other poles' (see _detailSectionsHtml).
+        const total = this._sum([def.eid, ...def.plus]);
+        const unit = stateObj.attributes && stateObj.attributes.unit_of_measurement;
+        text = total === null ? "—" : `${this._nf(total % 1 === 0 ? 0 : 2).format(total)}${unit ? ` ${unit}` : ""}`;
+      } else if (def.attr) {
         const v = stateObj.attributes ? stateObj.attributes[def.attr] : undefined;
         text = def.fmt ? def.fmt(v) : v == null || v === "" ? "—" : String(v);
         if (def.tone) tone = def.tone(v);

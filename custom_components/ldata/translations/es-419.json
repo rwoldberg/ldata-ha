@@ -88,6 +88,10 @@
                     "sub_panels": {
                         "name": "Subpaneles",
                         "description": "Si un centro de carga se alimenta desde un interruptor de otro centro de carga, elija ese interruptor junto a su nombre. Ese interruptor mostrará entonces la carga en tiempo real del subpanel y permitirá ir a él. Si ese interruptor no es inteligente, escriba su capacidad en el campo terminado en (Amps) que está debajo, para que la tarjeta muestre cuánto de él usa el subpanel."
+                    },
+                    "breaker_ratings": {
+                        "name": "Capacidad de los interruptores medidos",
+                        "description": "Leviton no guarda la capacidad de un interruptor estándar que miden los Metering Accessories, y la capacidad del propio accesorio no dice nada sobre el interruptor. Escriba el tamaño real del interruptor en el campo que termina en (Amps) junto a su nombre, y la tarjeta del panel lo dibujará como un solo interruptor con esa capacidad."
                     }
                 }
             }

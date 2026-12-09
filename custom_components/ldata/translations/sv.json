@@ -88,6 +88,10 @@
                     "sub_panels": {
                         "name": "Undercentraler",
                         "description": "Om en elcentral matas från en dvärgbrytare i en annan elcentral väljer du den dvärgbrytaren bredvid centralens namn. Dvärgbrytaren visar sedan undercentralens aktuella belastning och leder vidare till undercentralen. Om dvärgbrytaren inte är en smart brytare anger du dess storlek i fältet som slutar på (Amps) under den, så att kortet kan visa hur mycket av den undercentralen använder."
+                    },
+                    "breaker_ratings": {
+                        "name": "Märkström för uppmätta dvärgbrytare",
+                        "description": "Leviton sparar ingen märkström för en vanlig dvärgbrytare som Metering Accessories mäter, och tillbehörets egen märkström säger inget om dvärgbrytaren. Ange dvärgbrytarens verkliga storlek i fältet som slutar på (Amps) bredvid namnet, så ritar kortet den som en enda dvärgbrytare med den märkströmmen."
                     }
                 }
             }

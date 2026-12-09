@@ -88,6 +88,10 @@
                     "sub_panels": {
                         "name": "Tablouri secundare",
                         "description": "Dacă un tablou electric este alimentat dintr-un disjunctor al altui tablou, alege acel disjunctor în dreptul numelui său. Disjunctorul va afișa apoi sarcina în timp real a tabloului secundar și va permite deschiderea acestuia. Dacă acel disjunctor nu este inteligent, introdu curentul său nominal în câmpul terminat în (Amps) de dedesubt, ca fișa să poată arăta cât din el folosește tabloul secundar."
+                    },
+                    "breaker_ratings": {
+                        "name": "Curentul nominal al disjunctoarelor măsurate",
+                        "description": "Leviton nu stochează curentul nominal pentru un disjunctor obișnuit măsurat de Metering Accessories, iar curentul nominal al accesoriului în sine nu spune nimic despre disjunctor. Introdu mărimea reală a disjunctorului în câmpul care se termină cu (Amps), lângă numele lui, iar fișa tabloului îl va desena ca un singur disjunctor cu acel curent nominal."
                     }
                 }
             }

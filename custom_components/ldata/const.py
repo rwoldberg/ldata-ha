@@ -183,6 +183,12 @@ HW_COUNTER_MIN_PLAUSIBLE_KWH = 1.0
 # Used when a breaker reports no rating: the largest common residential feed.
 HW_COUNTER_DEFAULT_RATING_A = 125.0
 
+# Model of Leviton's Metering Accessory: it meters a standard breaker and has
+# nothing to switch. Its currentRating is the accessory's own, not the rating of
+# the breaker it meters (which Leviton does not store), so it is not reported
+# as the breaker's rating.
+METERING_ACCESSORY_MODEL = "LSBMA"
+
 _LEG1_POSITIONS = [ 1, 2, 5, 6,  9, 10, 13, 14, 17, 18, 21, 22, 25, 26, 29, 30, 33, 34, 37, 38, 41, 42, 45, 46, 49, 50, 53, 54, 57, 58, 61, 62, 65, 66 ]
 
 # ── Decora Smart Wi-Fi Device Constants ──────────────────────────────────

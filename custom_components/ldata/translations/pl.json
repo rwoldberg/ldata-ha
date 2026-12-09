@@ -88,6 +88,10 @@
                     "sub_panels": {
                         "name": "Podrozdzielnice",
                         "description": "Jeśli rozdzielnica jest zasilana z wyłącznika w innej rozdzielnicy, wybierz ten wyłącznik obok jej nazwy. Przy tym wyłączniku będzie wtedy widoczne bieżące obciążenie podrozdzielnicy i będzie można z niego do niej przejść. Jeśli ten wyłącznik nie jest inteligentny, wpisz jego prąd znamionowy w polu zakończonym (Amps) pod nim, aby karta mogła pokazać, jaką jego część wykorzystuje podrozdzielnica."
+                    },
+                    "breaker_ratings": {
+                        "name": "Prąd znamionowy mierzonych wyłączników",
+                        "description": "Leviton nie zapisuje prądu znamionowego zwykłego wyłącznika, który mierzą Metering Accessories, a prąd znamionowy samego akcesorium nic o wyłączniku nie mówi. Wpisz rzeczywistą wartość wyłącznika w polu kończącym się na (Amps) obok jego nazwy, a karta rozdzielnicy narysuje go jako jeden wyłącznik z tym prądem znamionowym."
                     }
                 }
             }

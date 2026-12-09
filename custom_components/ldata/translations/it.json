@@ -88,6 +88,10 @@
                     "sub_panels": {
                         "name": "Sottoquadri",
                         "description": "Se un quadro elettrico è alimentato da un interruttore di un altro quadro, scegli quell'interruttore accanto al suo nome. L'interruttore mostrerà quindi il carico in tempo reale del sottoquadro e permetterà di aprirlo. Se quell'interruttore non è smart, inserisci la sua taglia nel campo che termina con (Amps) sotto di esso, così la scheda può mostrare quanto ne usa il sottoquadro."
+                    },
+                    "breaker_ratings": {
+                        "name": "Corrente nominale degli interruttori misurati",
+                        "description": "Leviton non memorizza la corrente nominale di un interruttore standard misurato da Metering Accessories, e la corrente nominale dell'accessorio stesso non dice nulla sull'interruttore. Inserisci la taglia reale dell'interruttore nel campo che termina con (Amps) accanto al suo nome, e la scheda del quadro lo disegnerà come un solo interruttore con quella corrente nominale."
                     }
                 }
             }

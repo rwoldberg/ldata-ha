@@ -13,6 +13,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .breaker_ratings import rating_of
 from .const import DECORA_MODELS_GFCI, DOMAIN, ENABLE_DECORA, ENABLE_DECORA_DEFAULT, LOGGER_NAME
 from .decora_entity import DecoraEntity, add_entities_grouped_by_decora_room
 from .ldata_base_entity import (
@@ -216,12 +217,34 @@ class LdataCloudConnectedSensor(LDATAEntity, BinarySensorEntity):
         attributes["orientation"] = self.panel_data.get("orientation", 0)
         attributes["panel_size"] = self.panel_data.get("panel_size")
         attributes["dumb_breakers"] = self.panel_data.get("dumb_breakers", [])
+        attributes["metered_breakers"] = self._metered_breakers()
         attributes["sub_panels"], attributes["fed_from"] = self._feeds()
         capacity, kind = self._load_capacity()
         if capacity is not None:
             attributes["load_capacity"] = capacity
         attributes["panel_type"] = kind
         return attributes
+
+    def _metered_breakers(self) -> list[dict[str, Any]]:
+        """Return this panel's standard breakers that Metering Accessories meter.
+
+        The accessories are breakers of their own, each with its own device,
+        and Leviton keeps no rating for the breaker they meter; the user gives
+        it in the integration's options (see breaker_ratings.py). The panel
+        card draws each of these breakers as one, in place of its accessories,
+        with the size given, so it reads them here like dumb_breakers.
+        """
+        entry = getattr(self.coordinator, "config_entry", None)
+        options = entry.options if entry is not None else {}
+        panel_id = self.panel_data.get("id")
+        metered = []
+        for breaker in self.panel_data.get("metered_breakers", []):
+            item = dict(breaker)
+            rating = rating_of(options, panel_id, breaker.get("position"))
+            if rating is not None:
+                item["rating"] = rating
+            metered.append(item)
+        return metered
 
     def _load_capacity(self) -> tuple[float | None, str]:
         """Return this panel's load capacity, if the user gave one, and its type.

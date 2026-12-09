@@ -88,6 +88,10 @@
                     "sub_panels": {
                         "name": "Underfordelinger",
                         "description": "Hvis et sikringsskap forsynes fra en automatsikring i et annet sikringsskap, velger du den automatsikringen ved siden av navnet. Automatsikringen viser deretter underfordelingens gjeldende belastning og fører videre til underfordelingen. Hvis automatsikringen ikke er en smart automatsikring, angir du størrelsen i feltet som slutter på (Amps), under den, slik at kortet kan vise hvor mye av den underfordelingen bruker."
+                    },
+                    "breaker_ratings": {
+                        "name": "Merkestrøm for målte automatsikringer",
+                        "description": "Leviton lagrer ingen merkestrøm for en vanlig automatsikring som Metering Accessories måler, og tilbehørets egen merkestrøm sier ingenting om automatsikringen. Skriv inn automatsikringens faktiske størrelse i feltet som slutter på (Amps) ved siden av navnet, så tegner kortet den som én automatsikring med denne merkestrømmen."
                     }
                 }
             }

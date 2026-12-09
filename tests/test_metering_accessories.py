@@ -63,6 +63,58 @@ def test_accessories_are_metered_and_their_breaker_is_not_unmonitored() -> None:
     assert data["panel-1totalPower"] == pytest.approx(4700)
 
 
+def test_an_accessory_has_no_rating_of_its_own_to_report_as_the_breakers() -> None:
+    """Leviton keeps no rating for the metered breaker, only the accessory's 125 A."""
+    panel = _panel()
+    for record in panel["residentialBreakers"]:
+        record["currentRating"] = 125 if record["model"] == "LSBMA" else 30
+
+    breakers = LDATAService("", "", None).parse_panels([panel])["breakers"]
+
+    assert breakers["MA-1"]["rating"] is None
+    assert breakers["MA-2"]["rating"] is None
+
+
+def test_a_smart_breaker_keeps_its_rating() -> None:
+    panel = _panel()
+    panel["residentialBreakers"].append(_record("SMART", 1, "LB120-ST", currentRating=20))
+
+    assert LDATAService("", "", None).parse_panels([panel])["breakers"]["SMART"]["rating"] == 20
+
+
+def test_an_update_does_not_bring_the_accessorys_rating_back() -> None:
+    service = LDATAService("", "", None)
+    breakers = service.parse_panels([_panel()])["breakers"]
+    accessory = breakers["MA-1"]
+
+    for raw in ({"currentRating": 125}, {"currentRating": 125, "model": "LSBMA"}, {"model": "LSBMA"}):
+        service._apply_breaker_update("MA-1", accessory, raw, source="WS")
+        assert accessory["rating"] is None, raw
+
+
+def test_an_unrated_accessory_is_bounded_as_before() -> None:
+    """The energy plausibility limit used the accessory's 125 A, which is also the default."""
+    service = LDATAService("", "", None)
+    accessory = service.parse_panels([_panel()])["breakers"]["MA-1"]
+    rated = {**accessory, "rating": 125}
+
+    assert service.max_plausible_energy_kwh(accessory, 3600) == service.max_plausible_energy_kwh(rated, 3600)
+
+
+def test_a_breaker_feeding_a_sub_panel_takes_no_rating_from_its_accessory() -> None:
+    from custom_components.ldata.sub_panels import feeder_rating
+
+    panel = _panel()
+    for record in panel["residentialBreakers"]:
+        record["currentRating"] = 125 if record["model"] == "LSBMA" else 30
+    data = LDATAService("", "", None).parse_panels([panel])
+    options = {"sub_panels": {"casita": {"panel": "panel-1", "position": 5}}}
+
+    assert feeder_rating(options, data, "casita") is None
+    options["sub_panels"]["casita"]["rating"] = 100
+    assert feeder_rating(options, data, "casita") == 100.0
+
+
 def test_a_breaker_with_one_accessory_is_not_unmonitored_either() -> None:
     panel = _panel()
     panel["residentialBreakers"][2] = _record("DRYER", 5, "NONE-2", poles=2, lsbmaId="MA-1", lsbmaId2="")

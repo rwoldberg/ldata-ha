@@ -88,6 +88,10 @@
                     "sub_panels": {
                         "name": "Subcuadros",
                         "description": "Si un cuadro eléctrico se alimenta desde un magnetotérmico de otro cuadro, elige ese magnetotérmico junto a su nombre. Ese magnetotérmico mostrará entonces la carga en tiempo real del subcuadro y permitirá ir a él. Si ese magnetotérmico no es inteligente, escribe su calibre en el campo terminado en (Amps) de debajo, para que la tarjeta muestre cuánto de él usa el subcuadro."
+                    },
+                    "breaker_ratings": {
+                        "name": "Calibre de los magnetotérmicos medidos",
+                        "description": "Leviton no guarda el calibre de un magnetotérmico estándar que miden los Metering Accessories, y el calibre del propio accesorio no dice nada sobre el magnetotérmico. Escribe el calibre real del magnetotérmico en el campo que termina en (Amps) junto a su nombre, y la tarjeta del cuadro lo dibujará como un solo magnetotérmico con ese calibre."
                     }
                 }
             }

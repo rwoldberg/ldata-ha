@@ -26,7 +26,7 @@ from .const import (
     HW_COUNTER_DECREASE_TOLERANCE_KWH, HW_COUNTER_DEFAULT_RATING_A,
     HW_COUNTER_DEMOTE_EVIDENCE, HW_COUNTER_EVIDENCE_SPACING_S,
     HW_COUNTER_MIN_PLAUSIBLE_KWH,
-    HW_COUNTER_POWER_MARGIN, HW_COUNTER_TRANSIENT_KWH,
+    HW_COUNTER_POWER_MARGIN, HW_COUNTER_TRANSIENT_KWH, METERING_ACCESSORY_MODEL,
     DEVICE_TYPE_BRIDGE, is_decora_bridge,
     ENERGY_TRACKING_AUTO, ENERGY_TRACKING_COUNTER, ENERGY_TRACKING_HOURLY,
     ENERGY_TRACKING_MODE, ENERGY_TRACKING_OPTIONS,
@@ -229,6 +229,18 @@ def _panel_firmware_versions(panel: dict) -> tuple[str, str | None]:
     ):
         available = panel.get("updateVersion")
     return installed, available or None
+
+
+def _breaker_rating(model: typing.Any, rating: typing.Any) -> typing.Any:
+    """Return the rating of a breaker, or None where Leviton has none to give.
+
+    A Metering Accessory reports its own currentRating (125 A), not the rating
+    of the standard breaker it meters, so drawing it as the breaker's rating
+    would be wrong; the breaker's real size is not stored anywhere.
+    """
+    if str(model or "").upper() == METERING_ACCESSORY_MODEL:
+        return None
+    return rating
 
 
 # The firmware a breaker runs as separate images, each with the version
@@ -1910,6 +1922,8 @@ class LDATAService:
         for raw_key, cached_key in metadata_fields.items():
             if raw.get(raw_key) is not None:
                 existing[cached_key] = raw[raw_key]
+        if "currentRating" in raw or "model" in raw:
+            existing["rating"] = _breaker_rating(existing.get("model"), existing.get("rating"))
         if "firmwareVersionMeter" in raw or any(key in raw for key in BREAKER_FIRMWARE_FIELDS):
             _apply_breaker_firmware(existing, raw)
 
@@ -2753,6 +2767,7 @@ class LDATAService:
             totalPower = 0.0
             if "residentialBreakers" in panel and panel["residentialBreakers"]: # Add check
                 dumb_breakers = []
+                metered_breakers = []
                 for breaker in panel["residentialBreakers"]:
                     if (
                         breaker.get("model") is not None
@@ -2764,7 +2779,7 @@ class LDATAService:
                             continue
                         breaker_data = {}
                         breaker_data["panel_id"] = panel["id"]
-                        breaker_data["rating"] = breaker.get("currentRating")
+                        breaker_data["rating"] = _breaker_rating(breaker.get("model"), breaker.get("currentRating"))
                         breaker_data["position"] = breaker.get("position")
                         # Entity names are built from the name and each
                         # entity's leg from the pole count, so a null in
@@ -2931,8 +2946,26 @@ class LDATAService:
                         # (model LSBMA). Leviton keeps it as a NONE-2 record
                         # that names its two accessories; the accessories are
                         # in this list as breakers of their own, and they are
-                        # what is metered, so this record adds nothing. It is
-                        # not unmonitored either.
+                        # what is metered, so this record adds no entities. It
+                        # is not unmonitored either, and it is what the panel
+                        # card draws, as one breaker, in place of the
+                        # accessories: it is the one that has the name, the
+                        # position and the poles.
+                        accessories = [
+                            accessory
+                            for accessory in (breaker.get("lsbmaId"), breaker.get("lsbmaId2"))
+                            if accessory
+                        ]
+                        if accessories and breaker.get("id") and breaker.get("position") is not None:
+                            metered_breakers.append(
+                                {
+                                    "id": breaker["id"],
+                                    "name": breaker.get("name") or "Metered Breaker",
+                                    "position": breaker["position"],
+                                    "poles": breaker.get("poles") or 2,
+                                    "accessories": accessories,
+                                }
+                            )
                         continue
                     else:
                         # Physically present but non-smart ("dumb") breaker —
@@ -2949,6 +2982,7 @@ class LDATAService:
                             }
                         )
                 panel_data["dumb_breakers"] = dumb_breakers
+                panel_data["metered_breakers"] = metered_breakers
             status_data[panel["id"] + "totalPower"] = totalPower
             
             # Detect hardware energy counters for this panel.

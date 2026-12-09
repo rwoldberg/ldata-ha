@@ -88,6 +88,10 @@
                     "sub_panels": {
                         "name": "Quadros parciais",
                         "description": "Se um quadro elétrico for alimentado por um disjuntor de outro quadro, escolha esse disjuntor junto ao nome do quadro. Esse disjuntor passa a mostrar a carga em tempo real do quadro parcial e dá acesso a ele. Se esse disjuntor não for inteligente, indique o calibre no campo terminado em (Amps) por baixo, para que o cartão mostre quanto dele o quadro parcial usa."
+                    },
+                    "breaker_ratings": {
+                        "name": "Corrente nominal dos disjuntores medidos",
+                        "description": "A Leviton não guarda a corrente nominal de um disjuntor normal medido por Metering Accessories, e a corrente nominal do próprio acessório não diz nada sobre o disjuntor. Introduza o tamanho real do disjuntor no campo que termina em (Amps) junto ao nome dele, e o cartão do quadro desenha-o como um único disjuntor com essa corrente nominal."
                     }
                 }
             }

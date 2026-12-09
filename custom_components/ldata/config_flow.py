@@ -44,6 +44,7 @@ from .const import (
     CONF_RESIDENCE_ID,
     RESIDENCE_IMPORT_SOURCE,
 )
+from .breaker_ratings import BREAKER_RATINGS, breaker_ratings
 from .ldata_service import LDATAService, LDATAAuthError, TwoFactorRequired
 from .sub_panels import (
     MAIN_BREAKERS,
@@ -698,6 +699,81 @@ class _MainBreakerSection:
         return settings
 
 
+class _MeteredBreakerSection:
+    """The options form's "Metered breaker ratings" section.
+
+    A field for each standard breaker that Metering Accessories meter: its
+    size in amps. Leviton stores no rating for such a breaker (the
+    accessories report their own, which says nothing about it), so the panel
+    card draws it without one unless the user gives it here. Home Assistant
+    labels a field it has no translation for with the field's own name, so
+    each field is named after its breaker. Offered while Leviton reports a
+    breaker like that.
+
+    A breaker Leviton no longer reports keeps its size and gets no field. As
+    with the sections above, the options flow keeps the section it showed for
+    reading the answer.
+    """
+
+    def __init__(self, coordinator: Any, options: Mapping[str, Any]) -> None:
+        data = getattr(coordinator, "data", None) or {}
+        panels = sorted(
+            (panel for panel in data.get("panels", []) if panel.get("id")),
+            key=lambda panel: (str(panel.get("name") or "").casefold(), str(panel["id"])),
+        )
+        self.stored = breaker_ratings(options)
+        self.fields: dict[str, tuple[str, int]] = {}  # its size field -> (load center, position)
+        taken: set[str] = set()
+        for panel in panels:
+            listed = []
+            for breaker in panel.get("metered_breakers") or []:
+                try:
+                    listed.append((int(breaker.get("position")), breaker))
+                except (TypeError, ValueError):
+                    continue
+            for position, breaker in sorted(listed, key=lambda item: item[0]):
+                where = f"{position}/{position + 2}" if str(breaker.get("poles")) == "2" else str(position)
+                label = f"{panel.get('name') or panel['id']} · {where} · {breaker.get('name') or 'Breaker'}"
+                name = _field_name(label, f"{panel['id']} {position}", taken)
+                self.fields[f"{name} (Amps)"] = (panel["id"], position)
+
+    def schema(self, chosen: Mapping[str, Any] | None) -> dict[Any, Any]:
+        """Return the section for the form, or nothing without a breaker to rate."""
+        if not self.fields:
+            return {}
+        fields = {}
+        for field, (panel_id, position) in self.fields.items():
+            # Suggested rather than default, so that it can be emptied.
+            size = chosen.get(field) if chosen is not None else self.stored.get(panel_id, {}).get(position)
+            fields[vol.Optional(field, description={"suggested_value": size})] = selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=1, max=1200, step=1, mode=selector.NumberSelectorMode.BOX, unit_of_measurement="A"
+                )
+            )
+        given = any(
+            position in self.stored.get(panel_id, {}) for panel_id, position in self.fields.values()
+        )
+        return {
+            vol.Optional(BREAKER_RATINGS): section(
+                vol.Schema(fields), {"collapsed": not (given or chosen)}
+            )
+        }
+
+    def read(self, chosen: Mapping[str, Any]) -> dict[str, dict[str, float]]:
+        """Return every size after the form: what was entered, and what it did not show."""
+        shown = set(self.fields.values())
+        sizes: dict[str, dict[str, float]] = {}
+        for panel_id, by_position in self.stored.items():
+            for position, size in by_position.items():
+                if (panel_id, position) not in shown:
+                    sizes.setdefault(panel_id, {})[str(position)] = size
+        for field, (panel_id, position) in self.fields.items():
+            size = amps(chosen.get(field))
+            if size is not None:
+                sizes.setdefault(panel_id, {})[str(position)] = size
+        return sizes
+
+
 class OptionsFlow(config_entries.OptionsFlow):
     """Handle the options flow for Leviton LDATA."""
 
@@ -707,6 +783,8 @@ class OptionsFlow(config_entries.OptionsFlow):
         self._sub_panels: _SubPanelSection | None = None
         # The main breaker section as the form showed it (see _MainBreakerSection).
         self._main_breakers: _MainBreakerSection | None = None
+        # The metered breaker section as the form showed it (see _MeteredBreakerSection).
+        self._metered: _MeteredBreakerSection | None = None
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
         """Return the options form."""
@@ -717,9 +795,13 @@ class OptionsFlow(config_entries.OptionsFlow):
         if user_input is None or self._main_breakers is None:
             self._main_breakers = _MainBreakerSection(coordinator, self.config_entry.options)
         main_breakers = self._main_breakers
+        if user_input is None or self._metered is None:
+            self._metered = _MeteredBreakerSection(coordinator, self.config_entry.options)
+        metered = self._metered
         errors: dict[str, str] = {}
         chosen_feeds = None
         chosen_mains = None
+        chosen_sizes = None
         if user_input is not None:
             user_input = dict(user_input)
             # Home Assistant's frontend leaves an emptied optional text field
@@ -751,6 +833,10 @@ class OptionsFlow(config_entries.OptionsFlow):
             chosen_mains = user_input.pop(MAIN_BREAKERS, None)
             if main_breakers.fields and chosen_mains is not None:
                 user_input[MAIN_BREAKERS] = main_breakers.read(chosen_mains)
+            # And for the sizes of the breakers Metering Accessories meter.
+            chosen_sizes = user_input.pop(BREAKER_RATINGS, None)
+            if metered.fields and chosen_sizes is not None:
+                user_input[BREAKER_RATINGS] = metered.read(chosen_sizes)
             # The entry's options also hold keys this form does not show: the
             # sensor platform's import-sensor classifications
             # (confirmed_solar_import_uids, suppressed_import_uids), and the gap
@@ -811,6 +897,7 @@ class OptionsFlow(config_entries.OptionsFlow):
         }
         options_schema.update(main_breakers.schema(chosen_mains))
         options_schema.update(sub_panels.schema(chosen_feeds))
+        options_schema.update(metered.schema(chosen_sizes))
 
         # Only show gap handling when at least one panel lacks hw counters
         if show_gap_options:
