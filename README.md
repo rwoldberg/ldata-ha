@@ -479,6 +479,12 @@ The integration reloads by itself when you save.
 - Sub-panels (shown with two or more load centers)
   - For a load center that is fed from a breaker in another one, the breaker that feeds it. See [Sub-panels](#sub-panels).
 
+- Energy Tracking Mode (LDATA panels only, default Auto)
+  - LDATA hubs report breaker energy in one of two ways: some (seen on a DAU) send the kWh used in the last hour, with now and then the lifetime total; others send a lifetime counter.
+  - Auto: a panel uses its lifetime counters until its values show they are hourly deltas (they drop again and again, which a lifetime counter never does, in 3 different hours). This can take most of a day: a quiet panel shows no drops, so it takes loads switching on and off. Drops count for 7 days, and a restart or reload of the integration (saving its options reloads it) before the switch starts the count over. From then on its consumption energy comes from an hourly ledger that also fills missed hours from the Leviton energy history. The Lifetime and Daily sensors continue from where they were, and add the energy the ledger booked in the hours before the switch that they had not counted. The result is remembered across restarts and shown in the diagnostics (`energy_tracking`).
+  - Hourly deltas: always use the hourly ledger. Lifetime counter: never use it (the behaviour before the ledger existed).
+  - On a DAU, or another hub you know sends hourly deltas, choose Hourly deltas to skip the wait.
+  - WHEM panels ignore this setting.
 - Gap Handling and Gap Threshold (mins)
   - For panels where the daily energy is worked out from power over time: how a breaker's Daily energy counts a gap with no data. **Skip** (the default) adds nothing for the gap, **Extrapolate** assumes the last known power continued, and **Average** uses the mean of the last power and the one when data returned. The threshold (1-30 minutes) is how long without data counts as a gap.
 
