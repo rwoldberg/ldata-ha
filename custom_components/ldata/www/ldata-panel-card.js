@@ -158,7 +158,8 @@ const fedKeyOf = (state) => JSON.stringify((state && state.attributes && state.a
 // unique_id from the lightweight entity registry exposed to cards). Each
 // suffix is the slugified name_suffix of the matching Python entity. HA
 // appends _2, _3, ... on an entity_id collision, so that tail is accepted.
-// Rows are [role, domain, suffix, suffix that must NOT match].
+// Rows are [role, domain, suffix, suffix that must NOT match]. A role listed
+// twice takes the first row that matches: later rows are older entity ids.
 const BREAKER_ROLES = [
   ["status", "binary_sensor", "_status"],
   ["overCurrent", "binary_sensor", "_over_current"],
@@ -169,6 +170,9 @@ const BREAKER_ROLES = [
   ["watts", "sensor", "_watts"],
   ["amps", "sensor", "_amps"],
   ["dailyConsumption", "sensor", "_daily_consumption"],
+  // Home Assistant keeps an entity's id when its name changes, so a breaker's
+  // Daily Consumption sensor from an earlier version is still ..._total_daily_energy.
+  ["dailyConsumption", "sensor", "_total_daily_energy"],
   ["dailyImport", "sensor", "_daily_import"],
   ["consumption", "sensor", "_consumption", "_daily_consumption"],
   ["import", "sensor", "_import", "_daily_import"],
@@ -217,6 +221,7 @@ function matchRoles(entityIds, spec) {
   const roles = {};
   const used = new Set();
   for (const [role, domain, suffix, exclude] of spec) {
+    if (roles[role]) continue;
     const re = suffixRe(suffix);
     const ex = exclude ? suffixRe(exclude) : null;
     const prefix = `${domain}.`;
@@ -394,6 +399,7 @@ function mergeMetered(slots, metered) {
       name: m.name || first.name,
       deviceName: first.name,
       rating: rating !== null && rating > 0 ? rating : null,
+      metered: true,
       pair,
     });
   }
@@ -2721,7 +2727,11 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
     const r = s.roles;
     const t = this._t;
     const option = (key) => `<b>${esc(t(key))}</b>`;
-    const power = r.power
+    // A breaker that accessories meter has no switch of its own, whatever the
+    // options say: there is nothing to turn on, so no hint to.
+    const power = s.metered && !r.power
+      ? ""
+      : r.power
       ? `<div class="ctl">
            <div class="ctl-i">${icon("power", "ic ctl-ic")}<div><div class="ctl-t">${esc(t("card.detail.breaker_power"))}</div><div class="ctl-s" data-d="pstate"></div></div></div>
            <button type="button" class="btn btn--power" data-act="d-power" data-d="pbtn"></button>
