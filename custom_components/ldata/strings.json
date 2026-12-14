@@ -52,6 +52,7 @@
           "allow_led_blink": "Allow Identify",
           "enable_decora": "Enable Decora Smart Wi-Fi devices",
           "show_sidebar_panel": "Show the load center in the sidebar",
+          "panel_load": "Panel load shows",
           "gap_handling": "Gap Handling (older firmware only)",
           "gap_threshold": "Gap Threshold (mins)",
           "energy_tracking_mode": "Energy Tracking Mode (LDATA panels)",
@@ -70,6 +71,7 @@
           "allow_led_blink": "When enabled, HA will create a switch per breaker to blink its LED for physical identification. When disabled, no LED-control entities are created. Independent of Allow Breaker Control.",
           "enable_decora": "When enabled, LDATA will also discover and create entities for Decora Smart Wi-Fi switches, dimmers, fans, outlets, and GFCIs on your account. Leave disabled if you don't have any — it avoids extra API calls on every update.",
           "show_sidebar_panel": "Adds an item to the Home Assistant sidebar that opens a full-page, interactive view of your load center. If you have more than one LDATA entry, the same page shows the load centers of every entry that has this turned on.",
+          "panel_load": "Grid power uses your Grid CT clamp, so it counts every circuit, including those without a smart breaker. Leave it on the breakers' total if solar feeds this load center through a breaker, because the clamp then reads what is left after the solar.",
           "gap_handling": "Fallback for older firmware without hardware energy counters. How breaker daily energy sensors handle gaps when no data is received. Skip: safest. Extrapolate: assume last known power. Average: compromise. Panels with firmware 2.0+ use hardware counters and ignore this setting.",
           "gap_threshold": "Time without data before gap handling activates (1-30 minutes). Only applies to power×time fallback on older firmware.",
           "energy_tracking_mode": "How breaker consumption energy is tracked on LDATA panels. Auto (default): each panel uses its lifetime counters until its values show they are hourly deltas (as on a DAU), then the hourly-delta energy ledger; the result is remembered. Hourly deltas: always use the ledger. Lifetime counter: never use the ledger. WHEM panels ignore this setting.",
@@ -107,6 +109,12 @@
         "skip": "Skip — Don't accumulate energy during gaps",
         "extrapolate": "Extrapolate — Assume last known power continued",
         "average": "Average — Use mean of last and recovery power"
+      }
+    },
+    "panel_load": {
+      "options": {
+        "monitored": "What the breakers add up to",
+        "grid": "Grid power, split into monitored and unmonitored"
       }
     },
     "sub_panel_feed": {
@@ -212,8 +220,36 @@
         "notcommunicating": "Not communicating",
         "normal": "Normal"
       },
+      "settings": {
+        "title": "Settings",
+        "scope": "Saved with the integration: it holds for every card and for the sidebar page, for every load center of this Leviton account.",
+        "overridden": "This card has a Panel load setting of its own, which wins here.",
+        "failed": "Couldn't save the setting. Try again.",
+        "this_panel": "This load center",
+        "type": "Panel type",
+        "type_main": "Main panel (main breaker)",
+        "type_main_hidden": "Main panel (hide main breaker)",
+        "type_sub": "Sub-panel (no main breaker)",
+        "capacity": "Load capacity (A)",
+        "capacity_overridden": "This card has a load capacity of its own, which wins here.",
+        "fed": "Fed from",
+        "fed_none": "Not fed from another load center",
+        "fed_size": "Feeding breaker size (A)",
+        "fed_size_help": "Only needed when that isn't a smart breaker.",
+        "err_loop": "That would make load centers feed each other in a circle.",
+        "err_same": "Another load center is already fed from that breaker.",
+        "save": "Save",
+        "saved": "Saved.",
+        "invalid_size": "Enter a size from 1 to 1200 A.",
+        "restart": "Restart Home Assistant to finish installing this update, then reload the page.",
+        "no_grid": "No Grid CT clamp was found for this load center, so the panel keeps showing the breakers' total. If a clamp measures what feeds it, put \"Grid\" in its name.",
+        "capacity_help": "What this load center can carry, in amps: its main breaker's rating, or the rating of what feeds it. Leave empty for none."
+      },
       "meter": {
         "panel_load": "Panel load",
+        "solar": "Solar",
+        "monitored": "Monitored",
+        "unmonitored": "Unmonitored",
         "leg_1": "Leg 1",
         "leg_2": "Leg 2",
         "frequency": "Frequency",
@@ -299,6 +335,7 @@
         "operational_state": "Operational state",
         "diagnostics": "Diagnostics",
         "breaker_state": "Breaker state",
+        "first_pole": "First pole",
         "second_pole": "Second pole",
         "remote_state": "Remote state",
         "previous_state": "Previous state",
@@ -360,6 +397,11 @@
       "appearance_auto": "Follow theme",
       "appearance_light": "Bright",
       "appearance_dark": "Dimmed",
+      "panel_load": "Panel load shows",
+      "panel_load_auto": "As set in the integration's options",
+      "panel_load_monitored": "What the breakers add up to",
+      "panel_load_grid": "Grid power, split into monitored and unmonitored",
+      "panel_load_help": "Grid power uses your Grid CT clamp, so it counts every circuit, including those without a smart breaker, and goes below zero while you export. With solar on a smart breaker, set that breaker's Circuit Type to Solar in the My Leviton app, so that it is shown as Solar and left out of Monitored.",
       "load_capacity": "Load capacity (optional)",
       "load_capacity_help": "What this load center can carry, in amps: its main breaker's rating, or the rating of what feeds it. Leave empty to use the capacity set in the integration's options."
     }

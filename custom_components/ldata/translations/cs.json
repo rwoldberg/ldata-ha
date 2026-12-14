@@ -52,6 +52,7 @@
                     "allow_led_blink": "Povolit identifikaci",
                     "enable_decora": "Povolit zařízení Decora Smart Wi-Fi",
                     "show_sidebar_panel": "Zobrazit rozvaděč v postranním panelu",
+                    "panel_load": "Celkové zatížení ukazuje",
                     "gap_handling": "Zpracování výpadků dat (jen starší firmware)",
                     "gap_threshold": "Práh výpadku (min)",
                     "energy_tracking_mode": "Režim sledování energie (panely LDATA)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "Pokud je volba zapnutá, HA vytvoří pro každý jistič spínač, který rozbliká jeho LED, abyste jistič v rozvaděči snadno našli. Pokud je vypnutá, žádné entity pro ovládání LED se nevytvoří. Nezávisí na volbě „Povolit ovládání jističů“.",
                     "enable_decora": "Pokud je volba zapnutá, LDATA vyhledá ve vašem účtu také spínače, stmívače, ventilátory, zásuvky a zařízení GFCI řady Decora Smart Wi-Fi a vytvoří pro ně entity. Pokud žádná taková zařízení nemáte, nechte volbu vypnutou – ušetří to volání API navíc při každé aktualizaci.",
                     "show_sidebar_panel": "Přidá do postranního panelu systému Home Assistant odkaz, který otevře interaktivní zobrazení vašeho rozvaděče na celou stránku. Máte-li více položek LDATA, zobrazí stejná stránka rozvaděče všech položek, které mají tuto volbu zapnutou.",
+                    "panel_load": "Odběr ze sítě vychází z vaší měřicí svorky sítě (CT), takže zahrnuje každý okruh, i ty bez chytrého jističe. Ponechte součet jističů, pokud solár napájí tento rozvaděč přes jistič, protože svorka pak měří to, co zbude po solární výrobě.",
                     "gap_handling": "Záložní řešení pro starší firmware bez hardwarových čítačů energie. Určuje, jak si senzory denní energie jističů poradí s výpadky, kdy nepřicházejí žádná data. Přeskočit: nejbezpečnější možnost. Extrapolovat: předpokládá poslední známý výkon. Průměr: kompromis. Rozvaděče s firmwarem 2.0+ používají hardwarové čítače a toto nastavení ignorují.",
                     "gap_threshold": "Doba bez dat, po které se spustí zpracování výpadku (1-30 minut). Týká se pouze záložního výpočtu výkon×čas na starším firmwaru.",
                     "energy_tracking_mode": "Jak se na panelech LDATA sleduje spotřebovaná energie jističů. Automaticky (výchozí): každý panel používá své celkové čítače, dokud jeho hodnoty neukážou, že jde o hodinové přírůstky (jako u DAU), a pak přejde na evidenci hodinových přírůstků; výsledek se uloží. Hodinové přírůstky: vždy používat evidenci. Celkový čítač: evidenci nikdy nepoužívat. Panely WHEMS toto nastavení ignorují.",
@@ -107,6 +109,12 @@
                 "skip": "Přeskočit – během výpadků energii nezapočítávat",
                 "extrapolate": "Extrapolovat – předpokládat, že trval poslední známý výkon",
                 "average": "Průměr – použít průměr posledního výkonu a výkonu po obnovení"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "Součet jističů",
+                "grid": "Odběr ze sítě, rozdělený na sledovaný a nesledovaný"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Nekomunikuje",
                 "normal": "Normální"
             },
+            "settings": {
+                "title": "Nastavení",
+                "scope": "Ukládá se do integrace: platí pro každou kartu i pro stránku v postranním panelu a pro všechny rozvaděče tohoto účtu Leviton.",
+                "overridden": "Tato karta má vlastní nastavení Celkového zatížení, které má tady přednost.",
+                "failed": "Nastavení se nepodařilo uložit. Zkuste to znovu.",
+                "this_panel": "Tento rozvaděč",
+                "type": "Typ rozvaděče",
+                "type_main": "Hlavní rozvaděč (hlavní jistič)",
+                "type_main_hidden": "Hlavní rozvaděč (skrýt hlavní jistič)",
+                "type_sub": "Podružný rozvaděč (bez hlavního jističe)",
+                "capacity": "Zatížitelnost (A)",
+                "capacity_overridden": "Tato karta má vlastní zatížitelnost, která má zde přednost.",
+                "fed": "Napájen z",
+                "fed_none": "Nenapájí ho jiný rozvaděč",
+                "fed_size": "Velikost napájecího jističe (A)",
+                "fed_size_help": "Potřeba jen tehdy, když to není chytrý jistič.",
+                "err_loop": "To by vytvořilo kruh, v němž se rozvaděče napájejí navzájem.",
+                "err_same": "Z tohoto jističe už napájí jiný rozvaděč.",
+                "save": "Uložit",
+                "saved": "Uloženo.",
+                "invalid_size": "Zadejte velikost od 1 do 1200 A.",
+                "restart": "Restartujte Home Assistant, aby se aktualizace dokončila, a poté stránku znovu načtěte.",
+                "no_grid": "Pro tento rozvaděč nebyl nalezen žádný měřicí kleště Grid, proto panel dál ukazuje součet jističů. Pokud některý snímač CT měří jeho napájení, dejte do jeho názvu „Grid“.",
+                "capacity_help": "Jakou zátěž tento rozvaděč unese, v ampérech: jmenovitý proud jeho hlavního jističe, nebo jističe, který ho napájí. Ponechte prázdné, pokud žádná není."
+            },
             "meter": {
                 "panel_load": "Celkové zatížení",
+                "solar": "Solár",
+                "monitored": "Sledovaný",
+                "unmonitored": "Nesledovaný",
                 "leg_1": "Fáze 1",
                 "leg_2": "Fáze 2",
                 "frequency": "Frekvence",
@@ -299,6 +335,7 @@
                 "operational_state": "Provozní stav",
                 "diagnostics": "Diagnostika",
                 "breaker_state": "Stav jističe",
+                "first_pole": "První pól",
                 "second_pole": "Druhý pól",
                 "remote_state": "Stav dálkového ovládání",
                 "previous_state": "Předchozí stav",
@@ -360,6 +397,11 @@
             "appearance_auto": "Podle motivu",
             "appearance_light": "Jasné",
             "appearance_dark": "Tlumené",
+            "panel_load": "Celkové zatížení ukazuje",
+            "panel_load_auto": "Podle nastavení integrace",
+            "panel_load_monitored": "Součet jističů",
+            "panel_load_grid": "Odběr ze sítě, rozdělený na sledovaný a nesledovaný",
+            "panel_load_help": "Výkon ze sítě používá váš CT snímač sítě (Grid), takže zahrnuje všechny obvody, i ty bez chytrého jističe, a při dodávce do sítě klesá pod nulu. Máte-li solár na chytrém jističi, nastavte tomuto jističi v aplikaci My Leviton Circuit Type na Solar: zobrazí se pak jako Solár a nezapočítá se do sledované zátěže.",
             "load_capacity": "Zatížitelnost (volitelná)",
             "load_capacity_help": "Jakou zátěž tento rozvaděč unese, v ampérech: jmenovitý proud jeho hlavního jističe, nebo jističe, který ho napájí. Ponechte prázdné, chcete-li použít zatížitelnost nastavenou v možnostech integrace."
         }

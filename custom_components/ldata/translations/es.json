@@ -52,6 +52,7 @@
                     "allow_led_blink": "Permitir identificar",
                     "enable_decora": "Habilitar los dispositivos Decora Smart Wi-Fi",
                     "show_sidebar_panel": "Mostrar el cuadro eléctrico en la barra lateral",
+                    "panel_load": "La carga del cuadro muestra",
                     "gap_handling": "Tratamiento de huecos de datos (solo firmware antiguo)",
                     "gap_threshold": "Umbral de hueco de datos (min)",
                     "energy_tracking_mode": "Modo de seguimiento de energía (paneles LDATA)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "Si está habilitada, HA creará una entidad de interruptor por cada magnetotérmico para hacer parpadear su LED y poder identificarlo físicamente. Si está deshabilitada, no se crean entidades de control del LED. Es independiente de «Permitir el control de los magnetotérmicos».",
                     "enable_decora": "Si está habilitada, LDATA también detectará los interruptores, reguladores de luz, ventiladores, enchufes y GFCI Decora Smart Wi-Fi de tu cuenta y creará sus entidades. Déjala deshabilitada si no tienes ninguno: así se evitan llamadas adicionales a la API en cada actualización.",
                     "show_sidebar_panel": "Añade a la barra lateral de Home Assistant un elemento que abre una vista interactiva a página completa de tu cuadro eléctrico. Si tienes más de una entrada de LDATA, la misma página muestra los cuadros de todas las entradas que tengan esta opción activada.",
+                    "panel_load": "La potencia de la red usa tu pinza CT de red, así que cuenta todos los circuitos, también los que no tienen un magnetotérmico inteligente. Déjalo en la suma de los magnetotérmicos si la energía solar alimenta este cuadro a través de un magnetotérmico, porque entonces la pinza mide lo que queda tras la solar.",
                     "gap_handling": "Solución de reserva para firmware antiguo sin contadores de energía por hardware. Determina cómo tratan los sensores de energía diaria de los magnetotérmicos los huecos en los que no se reciben datos. Omitir: lo más seguro. Extrapolar: se supone la última potencia conocida. Promediar: solución intermedia. Los cuadros con firmware 2.0+ usan contadores por hardware e ignoran este ajuste.",
                     "gap_threshold": "Tiempo sin datos tras el cual se activa el tratamiento de huecos (1-30 minutos). Solo se aplica al cálculo de reserva (potencia×tiempo) en firmware antiguo.",
                     "energy_tracking_mode": "Cómo se registra la energía consumida por los interruptores en los paneles LDATA. Automático (predeterminado): cada panel usa sus contadores acumulados hasta que sus valores muestran que son incrementos horarios (como en un DAU) y entonces pasa al registro de incrementos horarios; el resultado se recuerda. Incrementos horarios: usar siempre el registro. Contador acumulado: no usar nunca el registro. Los paneles WHEMS ignoran este ajuste.",
@@ -107,6 +109,12 @@
                 "skip": "Omitir: no acumular energía durante los huecos",
                 "extrapolate": "Extrapolar: suponer que se mantuvo la última potencia conocida",
                 "average": "Promediar: usar la media entre la última potencia y la de recuperación"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "Suma de los magnetotérmicos",
+                "grid": "Potencia de la red, dividida en monitorizada y sin monitorizar"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Sin comunicación",
                 "normal": "Normal"
             },
+            "settings": {
+                "title": "Ajustes",
+                "scope": "Se guarda en la integración: vale para todas las tarjetas y para la página de la barra lateral, y para todos los cuadros de esta cuenta de Leviton.",
+                "overridden": "Esta tarjeta tiene su propio ajuste de la carga del cuadro, que prevalece aquí.",
+                "failed": "No se pudo guardar el ajuste. Inténtalo de nuevo.",
+                "this_panel": "Este cuadro",
+                "type": "Tipo de cuadro",
+                "type_main": "Cuadro general (interruptor general)",
+                "type_main_hidden": "Cuadro general (ocultar interruptor general)",
+                "type_sub": "Subcuadro (sin interruptor general)",
+                "capacity": "Capacidad de carga (A)",
+                "capacity_overridden": "Esta tarjeta tiene su propia capacidad de carga, que prevalece aquí.",
+                "fed": "Alimentado desde",
+                "fed_none": "No se alimenta de otro cuadro",
+                "fed_size": "Tamaño del interruptor que lo alimenta (A)",
+                "fed_size_help": "Solo hace falta si no es un interruptor inteligente.",
+                "err_loop": "Eso haría que los cuadros se alimenten entre sí en círculo.",
+                "err_same": "Otro cuadro ya se alimenta de ese interruptor.",
+                "save": "Guardar",
+                "saved": "Guardado.",
+                "invalid_size": "Introduce un tamaño de 1 a 1200 A.",
+                "restart": "Reinicia Home Assistant para terminar de instalar esta actualización y vuelve a cargar la página.",
+                "no_grid": "No se encontró ninguna pinza CT de red para este cuadro, así que el panel sigue mostrando el total de los interruptores. Si una pinza CT mide lo que lo alimenta, pon «Grid» en su nombre.",
+                "capacity_help": "Cuánta carga admite este cuadro, en amperios: el calibre de su interruptor general o el del interruptor que lo alimenta. Déjalo vacío para no indicar ninguna."
+            },
             "meter": {
                 "panel_load": "Carga del cuadro",
+                "solar": "Solar",
+                "monitored": "Monitorizado",
+                "unmonitored": "Sin monitorizar",
                 "leg_1": "Fase 1",
                 "leg_2": "Fase 2",
                 "frequency": "Frecuencia",
@@ -299,6 +335,7 @@
                 "operational_state": "Estado operativo",
                 "diagnostics": "Diagnóstico",
                 "breaker_state": "Estado del magnetotérmico",
+                "first_pole": "Primer polo",
                 "second_pole": "Segundo polo",
                 "remote_state": "Estado remoto",
                 "previous_state": "Estado anterior",
@@ -360,6 +397,11 @@
             "appearance_auto": "Según el tema",
             "appearance_light": "Intensa",
             "appearance_dark": "Tenue",
+            "panel_load": "La carga del cuadro muestra",
+            "panel_load_auto": "Según las opciones de la integración",
+            "panel_load_monitored": "Suma de los magnetotérmicos",
+            "panel_load_grid": "Potencia de la red, dividida en monitorizada y sin monitorizar",
+            "panel_load_help": "La potencia de red usa la pinza CT de red (Grid), así que cuenta todos los circuitos, incluidos los que no tienen interruptor inteligente, y baja de cero cuando viertes a la red. Si la solar está en un interruptor inteligente, pon su Circuit Type en Solar en la app My Leviton: se mostrará como Solar y no contará como Monitorizado.",
             "load_capacity": "Capacidad de carga (opcional)",
             "load_capacity_help": "Cuánta carga admite este cuadro, en amperios: el calibre de su interruptor general o el del interruptor que lo alimenta. Déjalo vacío para usar la capacidad configurada en las opciones de la integración."
         }

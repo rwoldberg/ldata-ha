@@ -52,6 +52,7 @@
                     "allow_led_blink": "Salli tunnistus",
                     "enable_decora": "Ota Decora Smart Wi-Fi -laitteet käyttöön",
                     "show_sidebar_panel": "Näytä sähkökeskus sivupalkissa",
+                    "panel_load": "Keskuksen kuorma näyttää",
                     "gap_handling": "Datakatkosten käsittely (vain vanhempi laiteohjelmisto)",
                     "gap_threshold": "Datakatkoksen kynnys (min)",
                     "energy_tracking_mode": "Energian seurantatila (LDATA-paneelit)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "Kun tämä on käytössä, HA luo jokaiselle johdonsuojalle kytkimen, jolla sen LED-valon saa vilkkumaan, jotta johdonsuoja löytyy sähkökeskuksesta. Kun tämä ei ole käytössä, LED-ohjausentiteettejä ei luoda. Ei riipu asetuksesta ”Salli johdonsuojien ohjaus”.",
                     "enable_decora": "Kun tämä on käytössä, LDATA etsii myös tililläsi olevat Decora Smart Wi-Fi -kytkimet, himmentimet, tuulettimet, pistorasiat ja GFCI-laitteet ja luo niille entiteetit. Jätä pois käytöstä, jos sinulla ei ole näitä laitteita – näin vältetään ylimääräiset API-kutsut jokaisella päivityksellä.",
                     "show_sidebar_panel": "Lisää Home Assistantin sivupalkkiin kohdan, joka avaa sähkökeskuksesi koko sivun kokoisen, interaktiivisen näkymän. Jos sinulla on useampi LDATA-esiintymä, samalla sivulla näkyvät kaikkien niiden esiintymien sähkökeskukset, joissa tämä on käytössä.",
+                    "panel_load": "Verkkoteho käyttää verkon CT-anturiasi, joten se laskee mukaan jokaisen piirin, myös ne, joilla ei ole älykästä johdonsuojaa. Jätä asetukseksi johdonsuojien summa, jos aurinkosähkö syöttää tätä keskusta johdonsuojan kautta, sillä silloin anturi mittaa sen, mikä jää aurinkosähkön jälkeen.",
                     "gap_handling": "Varamenetelmä vanhemmille laiteohjelmistoille, joissa ei ole laitteiston energialaskureita. Määrittää, miten johdonsuojien päiväkohtaiset energiasensorit käsittelevät katkokset, joiden aikana dataa ei saada. Ohita: turvallisin. Ekstrapoloi: olettaa viimeisimmän tunnetun tehon. Keskiarvo: kompromissi. Sähkökeskukset, joissa on laiteohjelmisto 2.0+, käyttävät laitteiston laskureita eivätkä huomioi tätä asetusta.",
                     "gap_threshold": "Aika ilman dataa, jonka jälkeen datakatkosten käsittely aktivoituu (1-30 minuuttia). Koskee vain vanhemman laiteohjelmiston teho×aika-varalaskentaa.",
                     "energy_tracking_mode": "Miten katkaisijoiden kuluttama energia seurataan LDATA-paneeleissa. Automaattinen (oletus): kukin paneeli käyttää kokonaislaskureitaan, kunnes sen arvot osoittavat niiden olevan tuntikohtaisia muutoksia (kuten DAU:ssa), ja siirtyy sitten tuntimuutosten kirjanpitoon; tulos tallennetaan. Tuntimuutokset: käytä aina kirjanpitoa. Kokonaislaskuri: älä koskaan käytä kirjanpitoa. WHEMS-paneelit ohittavat tämän asetuksen.",
@@ -107,6 +109,12 @@
                 "skip": "Ohita – energiaa ei kerrytetä katkosten aikana",
                 "extrapolate": "Ekstrapoloi – oletetaan viimeisimmän tunnetun tehon jatkuneen",
                 "average": "Keskiarvo – käytetään viimeisen ja katkoksen jälkeisen tehon keskiarvoa"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "Johdonsuojien summa",
+                "grid": "Verkkoteho, jaettuna valvottuun ja valvomattomaan"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Ei yhteyttä",
                 "normal": "Normaali"
             },
+            "settings": {
+                "title": "Asetukset",
+                "scope": "Tallennetaan integraatioon: koskee jokaista korttia ja sivupalkin sivua sekä kaikkia tämän Leviton-tilin keskuksia.",
+                "overridden": "Tällä kortilla on oma Keskuksen kuorma -asetus, joka on tässä voimassa.",
+                "failed": "Asetuksen tallennus epäonnistui. Yritä uudelleen.",
+                "this_panel": "Tämä sähkökeskus",
+                "type": "Keskuksen tyyppi",
+                "type_main": "Pääkeskus (pääkatkaisija)",
+                "type_main_hidden": "Pääkeskus (piilota pääkatkaisija)",
+                "type_sub": "Alakeskus (ei pääkatkaisijaa)",
+                "capacity": "Kuormituskyky (A)",
+                "capacity_overridden": "Tällä kortilla on oma kuormituskyky, joka on tässä ensisijainen.",
+                "fed": "Syöttö",
+                "fed_none": "Ei syötetä toisesta sähkökeskuksesta",
+                "fed_size": "Syöttävän katkaisijan koko (A)",
+                "fed_size_help": "Tarvitaan vain, jos se ei ole älykatkaisija.",
+                "err_loop": "Se saisi sähkökeskukset syöttämään toisiaan kehässä.",
+                "err_same": "Toinen sähkökeskus saa jo syöttönsä tästä katkaisijasta.",
+                "save": "Tallenna",
+                "saved": "Tallennettu.",
+                "invalid_size": "Anna koko väliltä 1–1200 A.",
+                "restart": "Käynnistä Home Assistant uudelleen viimeistelläksesi päivityksen asennuksen ja lataa sitten sivu uudelleen.",
+                "no_grid": "Tälle sähkökeskukselle ei löytynyt verkon CT-mittapihtiä, joten paneeli näyttää edelleen katkaisijoiden summan. Jos jokin CT-anturi mittaa sen syöttöä, lisää anturin nimeen ”Grid”.",
+                "capacity_help": "Kuinka paljon tämä sähkökeskus kestää ampeereina: sen pääkatkaisijan tai sitä syöttävän katkaisijan nimellisvirta. Jätä tyhjäksi, jos ei ole."
+            },
             "meter": {
                 "panel_load": "Keskuksen kuorma",
+                "solar": "Aurinko",
+                "monitored": "Valvottu",
+                "unmonitored": "Ei valvota",
                 "leg_1": "Vaihe 1",
                 "leg_2": "Vaihe 2",
                 "frequency": "Taajuus",
@@ -299,6 +335,7 @@
                 "operational_state": "Toimintatila",
                 "diagnostics": "Diagnostiikka",
                 "breaker_state": "Johdonsuojan tila",
+                "first_pole": "Ensimmäinen napa",
                 "second_pole": "Toinen napa",
                 "remote_state": "Etäohjauksen tila",
                 "previous_state": "Edellinen tila",
@@ -360,6 +397,11 @@
             "appearance_auto": "Teeman mukaan",
             "appearance_light": "Kirkas",
             "appearance_dark": "Himmennetty",
+            "panel_load": "Keskuksen kuorma näyttää",
+            "panel_load_auto": "Integraation asetusten mukaan",
+            "panel_load_monitored": "Johdonsuojien summa",
+            "panel_load_grid": "Verkkoteho, jaettuna valvottuun ja valvomattomaan",
+            "panel_load_help": "Verkkoteho käyttää Grid-CT-anturiasi, joten se laskee mukaan kaikki piirit, myös ilman älysulaketta olevat, ja menee alle nollan, kun syötät verkkoon. Jos aurinkosähkö on älysulakkeessa, aseta sulakkeen Circuit Type -asetukseksi Solar My Leviton -sovelluksessa: se näytetään silloin kohdassa Aurinko eikä sitä lasketa valvottuun kuormaan.",
             "load_capacity": "Kuormituskyky (valinnainen)",
             "load_capacity_help": "Kuinka paljon tämä sähkökeskus kestää ampeereina: sen pääkatkaisijan tai sitä syöttävän katkaisijan nimellisvirta. Jätä tyhjäksi, jos haluat käyttää integraation asetuksissa annettua kuormituskykyä."
         }

@@ -52,6 +52,7 @@
                     "allow_led_blink": "Identificeren toestaan",
                     "enable_decora": "Decora Smart Wi-Fi-apparaten toevoegen",
                     "show_sidebar_panel": "Groepenkast in de zijbalk tonen",
+                    "panel_load": "Totale belasting toont",
                     "gap_handling": "Afhandeling van datahiaten (alleen oudere firmware)",
                     "gap_threshold": "Drempel voor datahiaten (minuten)",
                     "energy_tracking_mode": "Energieregistratiemodus (LDATA-panelen)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "Als dit is ingeschakeld, maakt HA per automaat een schakelaar aan om de LED te laten knipperen, zodat je de automaat in de groepenkast kunt terugvinden. Als dit is uitgeschakeld, worden er geen entiteiten voor LED-bediening aangemaakt. Staat los van ‘Bediening van automaten toestaan’.",
                     "enable_decora": "Als dit is ingeschakeld, ontdekt LDATA ook schakelaars, dimmers, ventilatoren, stopcontacten en GFCI’s van Decora Smart Wi-Fi in je account en maakt daar entiteiten voor aan. Laat dit uitgeschakeld als je die niet hebt – dat voorkomt extra API-aanroepen bij elke update.",
                     "show_sidebar_panel": "Voegt een menu-item toe aan de zijbalk van Home Assistant dat een paginavullende, interactieve weergave van je groepenkast opent. Als je meer dan één LDATA-item hebt, toont dezelfde pagina de groepenkasten van elk item waarvoor dit is ingeschakeld.",
+                    "panel_load": "Netvermogen gebruikt je net-CT-klem en telt dus elke groep mee, ook die zonder slimme automaat. Laat het op de som van de automaten staan als zonne-energie deze groepenkast via een automaat voedt, want dan meet de klem wat er na de zonne-energie overblijft.",
                     "gap_handling": "Terugvaloptie voor oudere firmware zonder hardwarematige energietellers. Bepaalt hoe de dagelijkse energiesensoren van automaten omgaan met hiaten waarin geen data wordt ontvangen. Overslaan: het veiligst. Extrapoleren: ga uit van het laatst bekende vermogen. Gemiddelde: compromis. Groepenkasten met firmware 2.0+ gebruiken hardwaretellers en negeren deze instelling.",
                     "gap_threshold": "Tijd zonder data voordat de afhandeling van datahiaten in werking treedt (1-30 minuten). Geldt alleen voor de terugvalberekening vermogen×tijd bij oudere firmware.",
                     "energy_tracking_mode": "Hoe het energieverbruik van de automaten op LDATA-panelen wordt bijgehouden. Automatisch (standaard): elk paneel gebruikt zijn totaaltellers tot de waarden laten zien dat het uurverschillen zijn (zoals bij een DAU) en schakelt dan over op het register van uurverschillen; de uitkomst wordt onthouden. Uurverschillen: altijd het register gebruiken. Totaalteller: het register nooit gebruiken. WHEMS-panelen negeren deze instelling.",
@@ -107,6 +109,12 @@
                 "skip": "Overslaan – Geen energie optellen tijdens hiaten",
                 "extrapolate": "Extrapoleren – Aannemen dat het laatst bekende vermogen aanhield",
                 "average": "Gemiddelde – Het gemiddelde gebruiken van het laatste vermogen en het vermogen na het hiaat"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "Som van de automaten",
+                "grid": "Netvermogen, verdeeld in gemonitord en niet gemonitord"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Geen communicatie",
                 "normal": "Normaal"
             },
+            "settings": {
+                "title": "Instellingen",
+                "scope": "Wordt opgeslagen bij de integratie: geldt voor elke kaart en voor de zijbalkpagina, en voor alle groepenkasten van dit Leviton-account.",
+                "overridden": "Deze kaart heeft een eigen instelling voor de totale belasting, die hier voorrang heeft.",
+                "failed": "De instelling kon niet worden opgeslagen. Probeer het opnieuw.",
+                "this_panel": "Deze groepenkast",
+                "type": "Type groepenkast",
+                "type_main": "Hoofdverdeler (hoofdschakelaar)",
+                "type_main_hidden": "Hoofdverdeler (hoofdschakelaar verbergen)",
+                "type_sub": "Onderverdeler (geen hoofdschakelaar)",
+                "capacity": "Belastbaarheid (A)",
+                "capacity_overridden": "Deze kaart heeft een eigen belastbaarheid, die hier voorgaat.",
+                "fed": "Gevoed vanuit",
+                "fed_none": "Niet gevoed vanuit een andere groepenkast",
+                "fed_size": "Grootte van de voedende automaat (A)",
+                "fed_size_help": "Alleen nodig als dat geen slimme automaat is.",
+                "err_loop": "Dan zouden groepenkasten elkaar in een kring voeden.",
+                "err_same": "Een andere groepenkast wordt al door die automaat gevoed.",
+                "save": "Opslaan",
+                "saved": "Opgeslagen.",
+                "invalid_size": "Voer een grootte van 1 tot 1200 A in.",
+                "restart": "Start Home Assistant opnieuw op om deze update af te ronden en laad daarna de pagina opnieuw.",
+                "no_grid": "Voor deze groepenkast is geen Grid-CT-klem gevonden, dus het paneel blijft de som van de automaten tonen. Meet een CT-klem de voeding ervan, zet dan „Grid” in de naam.",
+                "capacity_help": "Hoeveel deze groepenkast kan dragen, in ampère: de nominale stroom van de hoofdschakelaar of van de schakelaar die hem voedt. Laat leeg voor geen."
+            },
             "meter": {
                 "panel_load": "Totale belasting",
+                "solar": "Zon",
+                "monitored": "Gemonitord",
+                "unmonitored": "Niet gemonitord",
                 "leg_1": "Fase 1",
                 "leg_2": "Fase 2",
                 "frequency": "Frequentie",
@@ -299,6 +335,7 @@
                 "operational_state": "Bedrijfsstatus",
                 "diagnostics": "Diagnose",
                 "breaker_state": "Status van de automaat",
+                "first_pole": "Eerste pool",
                 "second_pole": "Tweede pool",
                 "remote_state": "Status bediening op afstand",
                 "previous_state": "Vorige status",
@@ -360,6 +397,11 @@
             "appearance_auto": "Thema volgen",
             "appearance_light": "Helder",
             "appearance_dark": "Gedimd",
+            "panel_load": "Totale belasting toont",
+            "panel_load_auto": "Zoals ingesteld in de integratie",
+            "panel_load_monitored": "Som van de automaten",
+            "panel_load_grid": "Netvermogen, verdeeld in gemonitord en niet gemonitord",
+            "panel_load_help": "Netvermogen gebruikt je Grid CT-klem, dus het telt elke groep mee, ook die zonder slimme automaat, en gaat onder nul terwijl je teruglevert. Zit de zonne-energie op een slimme automaat, zet dan in de My Leviton-app de Circuit Type ervan op Solar: hij wordt dan als Zon getoond en niet bij Bewaakt geteld.",
             "load_capacity": "Belastbaarheid (optioneel)",
             "load_capacity_help": "Hoeveel deze groepenkast kan dragen, in ampère: de nominale stroom van de hoofdschakelaar of van de schakelaar die hem voedt. Laat leeg om de belastbaarheid uit de opties van de integratie te gebruiken."
         }

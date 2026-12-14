@@ -52,6 +52,7 @@
                     "allow_led_blink": "Zezwól na identyfikację",
                     "enable_decora": "Włącz obsługę urządzeń Decora Smart Wi-Fi",
                     "show_sidebar_panel": "Pokaż rozdzielnicę na pasku bocznym",
+                    "panel_load": "Obciążenie pokazuje",
                     "gap_handling": "Obsługa przerw w danych (tylko starsze oprogramowanie układowe)",
                     "gap_threshold": "Próg przerwy (min)",
                     "energy_tracking_mode": "Tryb śledzenia energii (panele LDATA)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "Gdy opcja jest włączona, HA tworzy dla każdego wyłącznika przełącznik, który miga jego diodą LED, co pozwala odnaleźć go w rozdzielnicy. Gdy jest wyłączona, encje sterowania diodami LED nie są tworzone. Działa niezależnie od opcji „Zezwól na sterowanie wyłącznikami”.",
                     "enable_decora": "Gdy opcja jest włączona, LDATA wykrywa także przypisane do twojego konta przełączniki, ściemniacze, wentylatory, gniazda i urządzenia GFCI z serii Decora Smart Wi-Fi oraz tworzy dla nich encje. Jeśli nie masz takich urządzeń, pozostaw ją wyłączoną – pozwala to uniknąć dodatkowych wywołań API przy każdej aktualizacji.",
                     "show_sidebar_panel": "Dodaje do paska bocznego Home Assistant pozycję, która otwiera interaktywny widok twojej rozdzielnicy na całą stronę. Jeśli masz więcej niż jeden wpis LDATA, ta sama strona pokazuje rozdzielnice wszystkich wpisów, w których ta opcja jest włączona.",
+                    "panel_load": "Moc z sieci korzysta z Twoich cęgów CT sieci, więc liczy każdy obwód, także te bez inteligentnego wyłącznika. Zostaw sumę wyłączników, jeśli fotowoltaika zasila tę rozdzielnicę przez wyłącznik, bo wtedy cęgi mierzą to, co zostaje po fotowoltaice.",
                     "gap_handling": "Rozwiązanie zastępcze dla starszego oprogramowania układowego bez sprzętowych liczników energii. Określa, jak sensory dziennej energii wyłączników traktują przerwy, w których nie docierają żadne dane. Pomiń: najbezpieczniejsza opcja. Ekstrapoluj: przyjmuje ostatnią znaną moc. Uśrednij: kompromis. Rozdzielnice z oprogramowaniem 2.0+ korzystają z liczników sprzętowych i ignorują to ustawienie.",
                     "gap_threshold": "Czas bez danych, po którym uruchamia się obsługa przerw (1-30 minut). Dotyczy tylko zastępczego obliczenia moc×czas na starszym oprogramowaniu układowym.",
                     "energy_tracking_mode": "Sposób śledzenia energii zużytej przez wyłączniki na panelach LDATA. Automatyczny (domyślny): każdy panel używa swoich liczników łącznych, dopóki jego wartości nie pokażą, że są to przyrosty godzinowe (jak w DAU), a następnie przechodzi na rejestr przyrostów godzinowych; wynik jest zapamiętywany. Przyrosty godzinowe: zawsze używaj rejestru. Licznik łączny: nigdy nie używaj rejestru. Panele WHEMS ignorują to ustawienie.",
@@ -107,6 +109,12 @@
                 "skip": "Pomiń – nie zliczaj energii podczas przerw",
                 "extrapolate": "Ekstrapoluj – przyjmij, że utrzymywała się ostatnia znana moc",
                 "average": "Uśrednij – użyj średniej z ostatniej mocy i mocy po wznowieniu"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "Sumę wyłączników",
+                "grid": "Moc z sieci, podzieloną na monitorowaną i niemonitorowaną"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Brak komunikacji",
                 "normal": "Normalny"
             },
+            "settings": {
+                "title": "Ustawienia",
+                "scope": "Zapisywane w integracji: obowiązuje dla każdej karty i strony w panelu bocznym oraz dla wszystkich rozdzielnic tego konta Leviton.",
+                "overridden": "Ta karta ma własne ustawienie obciążenia, które tu obowiązuje.",
+                "failed": "Nie udało się zapisać ustawienia. Spróbuj ponownie.",
+                "this_panel": "Ta rozdzielnica",
+                "type": "Typ rozdzielnicy",
+                "type_main": "Rozdzielnica główna (wyłącznik główny)",
+                "type_main_hidden": "Rozdzielnica główna (ukryj wyłącznik główny)",
+                "type_sub": "Podrozdzielnica (bez wyłącznika głównego)",
+                "capacity": "Obciążalność (A)",
+                "capacity_overridden": "Ta karta ma własną obciążalność, która ma tu pierwszeństwo.",
+                "fed": "Zasilana z",
+                "fed_none": "Nie jest zasilana z innej rozdzielnicy",
+                "fed_size": "Wielkość wyłącznika zasilającego (A)",
+                "fed_size_help": "Potrzebne tylko wtedy, gdy to nie jest inteligentny wyłącznik.",
+                "err_loop": "Rozdzielnice zasilałyby wtedy nawzajem jedna drugą w kółko.",
+                "err_same": "Z tego wyłącznika zasilana jest już inna rozdzielnica.",
+                "save": "Zapisz",
+                "saved": "Zapisano.",
+                "invalid_size": "Wpisz wielkość od 1 do 1200 A.",
+                "restart": "Uruchom ponownie Home Assistant, aby dokończyć instalację tej aktualizacji, a następnie odśwież stronę.",
+                "no_grid": "Dla tej rozdzielnicy nie znaleziono cęgów CT sieci, więc panel nadal pokazuje sumę wyłączników. Jeśli któryś przekładnik CT mierzy jego zasilanie, dodaj „Grid” do jego nazwy.",
+                "capacity_help": "Jakie obciążenie wytrzyma ta rozdzielnica, w amperach: prąd znamionowy jej wyłącznika głównego lub wyłącznika, który ją zasila. Zostaw puste, jeśli brak."
+            },
             "meter": {
                 "panel_load": "Obciążenie",
+                "solar": "Fotowoltaika",
+                "monitored": "Monitorowany",
+                "unmonitored": "Niemonitorowany",
                 "leg_1": "Faza 1",
                 "leg_2": "Faza 2",
                 "frequency": "Częstotliwość",
@@ -299,6 +335,7 @@
                 "operational_state": "Stan pracy",
                 "diagnostics": "Diagnostyka",
                 "breaker_state": "Stan wyłącznika",
+                "first_pole": "Pierwszy biegun",
                 "second_pole": "Drugi biegun",
                 "remote_state": "Stan zdalnego sterowania",
                 "previous_state": "Poprzedni stan",
@@ -360,6 +397,11 @@
             "appearance_auto": "Zgodnie z motywem",
             "appearance_light": "Jasne",
             "appearance_dark": "Przygaszone",
+            "panel_load": "Obciążenie pokazuje",
+            "panel_load_auto": "Zgodnie z opcjami integracji",
+            "panel_load_monitored": "Sumę wyłączników",
+            "panel_load_grid": "Moc z sieci, podzieloną na monitorowaną i niemonitorowaną",
+            "panel_load_help": "Moc z sieci korzysta z przekładnika CT sieci (Grid), więc obejmuje wszystkie obwody, także bez inteligentnego wyłącznika, i spada poniżej zera podczas oddawania do sieci. Jeśli fotowoltaika jest na inteligentnym wyłączniku, ustaw jego Circuit Type na Solar w aplikacji My Leviton: będzie pokazana jako Fotowoltaika i nie wliczy się do obciążenia monitorowanego.",
             "load_capacity": "Obciążalność (opcjonalnie)",
             "load_capacity_help": "Jakie obciążenie wytrzyma ta rozdzielnica, w amperach: prąd znamionowy jej wyłącznika głównego lub wyłącznika, który ją zasila. Pozostaw puste, aby użyć obciążalności ustawionej w opcjach integracji."
         }

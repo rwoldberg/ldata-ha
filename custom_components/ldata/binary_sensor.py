@@ -14,8 +14,9 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .breaker_ratings import rating_of
-from .const import DECORA_MODELS_GFCI, DOMAIN, ENABLE_DECORA, ENABLE_DECORA_DEFAULT, LOGGER_NAME
+from .const import DECORA_MODELS_GFCI, DOMAIN, ENABLE_DECORA, ENABLE_DECORA_DEFAULT, LOGGER_NAME, PANEL_LOAD
 from .decora_entity import DecoraEntity, add_entities_grouped_by_decora_room
+from .display_options import display_values
 from .ldata_base_entity import (
     PanelOnlineMixin,
     add_entities_grouped_by_panel,
@@ -223,6 +224,9 @@ class LdataCloudConnectedSensor(LDATAEntity, BinarySensorEntity):
         if capacity is not None:
             attributes["load_capacity"] = capacity
         attributes["panel_type"] = kind
+        # How the card shows the panel's load (see display_options.py).
+        entry = getattr(self.coordinator, "config_entry", None)
+        attributes[PANEL_LOAD] = display_values(entry.options if entry is not None else {})[PANEL_LOAD]
         return attributes
 
     def _metered_breakers(self) -> list[dict[str, Any]]:

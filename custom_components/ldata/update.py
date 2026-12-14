@@ -80,7 +80,9 @@ class LDATAPanelFirmwareUpdateEntity(LDATAEntity, UpdateEntity):
     An LWHEM reports where an update is in otaStatus. As in the My Leviton app,
     the entity shows the update in progress while the hub (or its Bluetooth
     chip) is downloading or applying one, and offers no update while the hub
-    is offline. The raw fields are attributes.
+    is offline, or while Leviton has recalled the cloud's current LWHEM
+    firmware and the hub is not already busy with an update. The raw fields,
+    and the version the hub has staged, are attributes.
     """
 
     _attr_device_class = UpdateDeviceClass.FIRMWARE
@@ -133,12 +135,18 @@ class LDATAPanelFirmwareUpdateEntity(LDATAEntity, UpdateEntity):
     @property
     def release_summary(self) -> str | None:
         """Say so when Leviton has recalled the firmware it currently lists."""
-        if self._ota.get("cloud_firmware_recalled") and self.latest_version != self.installed_version:
-            return (
-                f"Leviton lists its current LWHEM firmware ({self._ota.get('cloud_firmware')}) "
-                "as recalled, and the My Leviton app offers no update while it is."
-            )
-        return None
+        if not self._ota.get("cloud_firmware_recalled") or not self._available:
+            return None
+        recalled = (
+            f"Leviton lists its current LWHEM firmware ({self._ota.get('cloud_firmware')}) "
+            "as recalled"
+        )
+        if self.latest_version != self.installed_version:
+            return f"{recalled}."
+        return (
+            f"The hub has {self._available} staged. It is not offered while {recalled}, "
+            "as in the My Leviton app."
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, object]:
@@ -150,6 +158,8 @@ class LDATAPanelFirmwareUpdateEntity(LDATAEntity, UpdateEntity):
             if key in ("ota_status", "ota_status_ble"):
                 value = OTA_STATUS_NAMES.get(value, value)
             attributes[key] = value
+        if self._available:
+            attributes["staged_firmware"] = self._available
         return attributes
 
     @property
@@ -162,10 +172,13 @@ class LDATAPanelFirmwareUpdateEntity(LDATAEntity, UpdateEntity):
         """Return the latest available firmware version.
 
         Equal to installed_version when no update is pending, which is what
-        tells HA there is nothing to report. A hub that is offline offers
-        none, as in the My Leviton app.
+        tells HA there is nothing to report. As in the My Leviton app, a hub
+        that is offline offers none, and neither does one whose cloud
+        firmware is recalled, unless it is already busy with an update.
         """
         if is_panel_offline(self.coordinator, self._panel_id):
+            return self._installed
+        if self._ota.get("cloud_firmware_recalled") and not self.in_progress:
             return self._installed
         return self._available or self._installed
 

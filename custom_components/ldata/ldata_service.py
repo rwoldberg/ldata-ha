@@ -44,6 +44,7 @@ from .ldata_energy import (
     hour_start,
     local_date,
 )
+from .solar import load_watts
 
 # How far back missed LDATA hours are read from the energy history (today
 # and, after midnight, yesterday).
@@ -422,6 +423,8 @@ class LDATAService:
         # When each LWHEM's cloud firmware record is next read (monotonic),
         # see _fetch_firmware_recall. Only touched under _rest_poll_lock.
         self._firmware_recall_due: dict[str, float] = {}
+        # The last record read per hub: a full refresh parses the panels anew.
+        self._cloud_firmware: dict[str, dict] = {}
         # Cache for the latest status data to support WebSocket updates
         self.status_data = None
         # time.monotonic() at which a WebSocket notification last set each
@@ -2284,7 +2287,7 @@ class LDATAService:
         for b_data in breakers.values():
             if b_data.get("panel_id") == panel_id:
                 try:
-                    p = b_data.get("power")
+                    p = load_watts(b_data)
                     if p is not None:
                         total += float(p)
                 except (ValueError, TypeError):
@@ -2531,6 +2534,10 @@ class LDATAService:
             result["decora_devices"] = {}
             result["rooms"] = {}
 
+        # Before publishing, so the update entity doesn't offer a recalled
+        # image until the first panel status poll.
+        self._add_firmware_recall(result["panels"])
+
         result[self.INCOMPLETE_FETCHES] = sorted(self._incomplete_fetches)
         self.status_data = result
         return result
@@ -2769,6 +2776,7 @@ class LDATAService:
                         # Entity names are built from this; a null must not
                         # stop the platforms from loading.
                         ct_data["name"] = ct.get("usageType") or f"CT {ct.get('channel', ct['id'])}"
+                        ct_data["usage_type"] = ct.get("usageType")
                         ct_data["id"] = str(ct["id"])
                         ct_data["panel_id"] = panel["id"]
                         ct_data["channel"] = str(ct.get("channel"))
@@ -2988,7 +2996,7 @@ class LDATAService:
                         # Add the breaker to the list.
                         breakers[breaker["id"]] = breaker_data
                         try:
-                            breaker_power = breaker_data["power"]
+                            breaker_power = load_watts(breaker_data)
                             if breaker_power is not None:
                                 totalPower += float(breaker_power)
                         except (ValueError, TypeError):
@@ -4020,7 +4028,20 @@ class LDATAService:
             "cloud_firmware_recalled": bool(record.get("recalled")),
         }
 
-    def _fetch_firmware_recall(self) -> dict[str, dict]:
+    def _add_firmware_recall(self, panels: list) -> None:
+        """Put each LWHEM's cloud firmware record on freshly parsed panels.
+
+        Reads the records that are due, under _rest_poll_lock. The read is
+        optional, so its failure never fails the status refresh.
+        """
+        try:
+            self._fetch_firmware_recall(panels)
+        except Exception as ex:  # pylint: disable=broad-except
+            _LOGGER.debug(f"[v{self.version}] LWHEM firmware record not read: {_safe_error(ex)}")
+        for panel in panels:
+            panel.update(self._cloud_firmware.get(panel.get("id"), {}))
+
+    def _fetch_firmware_recall(self, panels: list | None = None) -> dict[str, dict]:
         """Read the cloud firmware record of each LWHEM that is due, under _rest_poll_lock.
 
         The record changes rarely, so each hub's is read every
@@ -4029,7 +4050,7 @@ class LDATAService:
         """
         now = time.monotonic()
         fields: dict[str, dict] = {}
-        for panel in self.status_data["panels"]:
+        for panel in self.status_data["panels"] if panels is None else panels:
             panel_id = panel.get("id")
             if (
                 not panel_id
@@ -4043,6 +4064,10 @@ class LDATAService:
                 self._firmware_recall_due[panel_id] = now + FIRMWARE_RECALL_RETRY_INTERVAL
                 continue
             self._firmware_recall_due[panel_id] = now + FIRMWARE_RECALL_REFRESH_INTERVAL
+            if not record and self._cloud_firmware.get(panel_id):
+                # The cloud no longer lists any firmware: drop the old flag.
+                record = {"cloud_firmware": None, "cloud_firmware_recalled": None}
+            self._cloud_firmware[panel_id] = record
             fields[panel_id] = record
         return fields
 

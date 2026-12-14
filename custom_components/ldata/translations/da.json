@@ -52,6 +52,7 @@
                     "allow_led_blink": "Tillad identifikation",
                     "enable_decora": "Aktivér Decora Smart Wi-Fi-enheder",
                     "show_sidebar_panel": "Vis eltavlen i sidepanelet",
+                    "panel_load": "Total belastning viser",
                     "gap_handling": "Håndtering af datahuller (kun ældre firmware)",
                     "gap_threshold": "Tærskel for datahuller (minutter)",
                     "energy_tracking_mode": "Energisporingstilstand (LDATA-paneler)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "Når dette er aktiveret, opretter HA en kontaktentitet pr. automatsikring, der får dens LED til at blinke, så du kan finde den i eltavlen. Når det er deaktiveret, oprettes der ingen entiteter til LED-styring. Uafhængig af ”Tillad styring af automatsikringer”.",
                     "enable_decora": "Når dette er aktiveret, finder LDATA også Decora Smart Wi-Fi-afbrydere, lysdæmpere, ventilatorer, stikkontakter og GFCI-fejlstrømsafbrydere på din konto og opretter entiteter for dem. Lad det være deaktiveret, hvis du ikke har nogen – så undgås ekstra API-kald ved hver opdatering.",
                     "show_sidebar_panel": "Tilføjer et punkt i Home Assistants sidepanel, som åbner en interaktiv helsidevisning af din eltavle. Hvis du har mere end ét LDATA-emne, viser den samme side eltavlerne for alle emner, hvor dette er slået til.",
+                    "panel_load": "Netforbrug bruger din CT-måler til nettet, så det tæller alle kredsløb med, også dem uden smart automatsikring. Lad den stå på summen af automatsikringerne, hvis solceller leverer til denne gruppetavle gennem en automatsikring, for så måler klemmen det, der er tilbage efter solcellerne.",
                     "gap_handling": "Reserveløsning til ældre firmware uden energitællere i hardwaren. Bestemmer, hvordan automatsikringernes daglige energisensorer håndterer huller, når der ikke modtages data. Spring over: sikrest. Ekstrapolér: antag sidst kendte effekt. Gennemsnit: et kompromis. Eltavler med firmware 2.0+ bruger hardwaretællere og ignorerer denne indstilling.",
                     "gap_threshold": "Tid uden data, før håndteringen af datahuller træder i kraft (1-30 minutter). Gælder kun reserveberegningen effekt×tid på ældre firmware.",
                     "energy_tracking_mode": "Hvordan afbrydernes forbrugte energi spores på LDATA-paneler. Auto (standard): hvert panel bruger sine samlede tællere, indtil dets værdier viser, at de er timeforskelle (som på en DAU), og skifter derefter til registret over timeforskelle; resultatet huskes. Timeforskelle: brug altid registret. Samlet tæller: brug aldrig registret. WHEMS-paneler ignorerer denne indstilling.",
@@ -107,6 +109,12 @@
                 "skip": "Spring over – medregn ikke energi under datahuller",
                 "extrapolate": "Ekstrapolér – antag, at den sidst kendte effekt fortsatte",
                 "average": "Gennemsnit – brug gennemsnittet af effekten før og efter hullet"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "Summen af automatsikringerne",
+                "grid": "Netforbrug, delt i overvåget og ikke overvåget"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Kommunikerer ikke",
                 "normal": "Normal"
             },
+            "settings": {
+                "title": "Indstillinger",
+                "scope": "Gemmes i integrationen: gælder for alle kort og for sidepanelsiden og for alle tavler på denne Leviton-konto.",
+                "overridden": "Dette kort har sin egen indstilling for Total belastning, som gælder her.",
+                "failed": "Indstillingen kunne ikke gemmes. Prøv igen.",
+                "this_panel": "Denne eltavle",
+                "type": "Tavletype",
+                "type_main": "Hovedtavle (hovedafbryder)",
+                "type_main_hidden": "Hovedtavle (skjul hovedafbryder)",
+                "type_sub": "Undertavle (ingen hovedafbryder)",
+                "capacity": "Belastningskapacitet (A)",
+                "capacity_overridden": "Dette kort har sin egen belastningskapacitet, som har forrang her.",
+                "fed": "Forsynes fra",
+                "fed_none": "Forsynes ikke fra en anden eltavle",
+                "fed_size": "Størrelse på forsyningsafbryderen (A)",
+                "fed_size_help": "Kun nødvendig, når det ikke er en smart afbryder.",
+                "err_loop": "Det ville få eltavler til at forsyne hinanden i en cirkel.",
+                "err_same": "En anden eltavle forsynes allerede fra den afbryder.",
+                "save": "Gem",
+                "saved": "Gemt.",
+                "invalid_size": "Angiv en størrelse fra 1 til 1200 A.",
+                "restart": "Genstart Home Assistant for at gøre opdateringen færdig, og genindlæs derefter siden.",
+                "no_grid": "Der blev ikke fundet nogen Grid CT-klemme til denne eltavle, så panelet viser fortsat afbrydernes sum. Hvis en CT-klemme måler det, der forsyner tavlen, så skriv „Grid“ i dens navn.",
+                "capacity_help": "Hvor meget denne eltavle kan bære, i ampere: hovedafbryderens mærkestrøm eller mærkestrømmen på det, der forsyner den. Lad feltet stå tomt for ingen."
+            },
             "meter": {
                 "panel_load": "Total belastning",
+                "solar": "Sol",
+                "monitored": "Overvåges",
+                "unmonitored": "Overvåges ikke",
                 "leg_1": "Fase 1",
                 "leg_2": "Fase 2",
                 "frequency": "Frekvens",
@@ -299,6 +335,7 @@
                 "operational_state": "Driftstilstand",
                 "diagnostics": "Diagnostik",
                 "breaker_state": "Automatsikringens tilstand",
+                "first_pole": "Første pol",
                 "second_pole": "Anden pol",
                 "remote_state": "Fjerntilstand",
                 "previous_state": "Forrige tilstand",
@@ -360,6 +397,11 @@
             "appearance_auto": "Følg tema",
             "appearance_light": "Lys",
             "appearance_dark": "Dæmpet",
+            "panel_load": "Total belastning viser",
+            "panel_load_auto": "Som indstillet i integrationen",
+            "panel_load_monitored": "Summen af automatsikringerne",
+            "panel_load_grid": "Netforbrug, delt i overvåget og ikke overvåget",
+            "panel_load_help": "Neteffekt bruger din Grid CT-klemme, så den tæller alle kredse, også dem uden en intelligent afbryder, og går under nul, når du sender strøm ud på nettet. Har du solceller på en intelligent afbryder, så sæt afbryderens Circuit Type til Solar i My Leviton-appen: så vises den som Sol og tælles ikke med i Overvåget.",
             "load_capacity": "Belastningskapacitet (valgfri)",
             "load_capacity_help": "Hvor meget denne eltavle kan bære, i ampere: hovedafbryderens mærkestrøm eller mærkestrømmen på det, der forsyner den. Lad feltet stå tomt for at bruge kapaciteten fra integrationens indstillinger."
         }

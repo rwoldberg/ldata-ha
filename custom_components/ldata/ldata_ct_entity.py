@@ -45,7 +45,13 @@ class LDATACTEntity(LDATABaseEntity):
     @property
     def extra_state_attributes(self) -> dict[str, str]:
         """Returns the extra attributes for the breaker."""
-        return {
+        attributes = {
             "channel": self.entity_data["channel"],
             "panel_id": self.entity_data["panel_id"],
         }
+        # What Leviton says the clamp measures (GRID_POWER, SOLAR, ...): the panel
+        # card tells the grid clamp from the others by it, since the device may
+        # have been renamed.
+        if usage := self.entity_data.get("usage_type"):
+            attributes["usage_type"] = usage
+        return attributes

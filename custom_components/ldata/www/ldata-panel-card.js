@@ -44,6 +44,7 @@
  *                              # (needs "Allow Breaker Control" in the integration)
  *   confirm: true              # optional, ask before switching a breaker
  *   show_panel_info: true      # optional, the panel's own readings above the door
+ *   panel_load: auto           # optional, auto (as set in the integration's options, the default), monitored (what the breakers add up to) or grid (the Grid CT's reading, split into monitored and unmonitored)
  *   appearance: auto           # optional, auto | light | dark (dimmed lighting)
  *   load_capacity: 200         # optional, what this load center can carry, in
  *                              # amps: the header shows how much of it is in use,
@@ -206,6 +207,40 @@ const CT_ROLES = [
   ["watts", "sensor", "_watts"],
   ["amps", "sensor", "_amps"],
 ];
+
+// The clamp that measures the grid, for panel_load: grid. Leviton says what a
+// clamp measures (the usage_type attribute the integration puts on its
+// sensors), so that decides, whatever the device was renamed to. A clamp the
+// integration has no usage type for is taken for the grid one only if it is
+// named for it.
+function pickGridClamp(cts, usageOf, mainPanel) {
+  const withWatts = cts.filter((c) => c.roles && c.roles.watts);
+  const usage = (c) => String(usageOf(c) || "");
+  // An LWHEM reports it as "GRID_POWER"; a plain "GRID" is taken too.
+  const known = withWatts.find((c) => /^GRID(_POWER)?$/i.test(usage(c)));
+  if (known) return known;
+  // Then one named for it, which is how to say which clamp it is. Never one
+  // Leviton calls solar.
+  const named = /(^|[\s_.-])grid($|[\s_-])/i;
+  const chosen = withWatts.find((c) => !/SOLAR/i.test(usage(c)) && named.test(`${c.name} ${c.roles.watts}`));
+  if (chosen) return chosen;
+  // A sub-panel's LWHEM reports the clamp on its own feed as "SUB_PANEL". On a
+  // main panel such a clamp is on the way to a sub-panel, and with two there is
+  // no telling which is the feed.
+  if (mainPanel) return null;
+  const feeds = withWatts.filter((c) => /^SUB_PANEL$/i.test(usage(c)));
+  return feeds.length === 1 ? feeds[0] : null;
+}
+
+// How the panel load is shown: as the card's own panel_load says, or, when it
+// says nothing (or "auto"), as the integration's options do, which the panel's
+// Cloud Connected entity publishes. That is what the sidebar page follows, as
+// it has no settings of its own.
+function panelLoadMode(own, cloudState) {
+  if (own === "grid" || own === "monitored") return own;
+  const set = cloudState && cloudState.attributes ? cloudState.attributes.panel_load : null;
+  return set === "grid" ? "grid" : "monitored";
+}
 
 const SUFFIX_RE = new Map();
 function suffixRe(suffix) {
@@ -502,6 +537,7 @@ const ICON = {
   open: "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z",
   alert: "M13,14H11V10H13M13,18H11V16H13M1,21H23L12,2L1,21Z",
   info: "M13,9H11V7H13M13,17H11V11H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
+  gear: "M19.38,10.17L22.06,10.33L22.06,13.67L19.38,13.83L18.51,15.92L20.30,17.93L17.93,20.30L15.92,18.51L13.83,19.38L13.67,22.06L10.33,22.06L10.17,19.38L8.08,18.51L6.07,20.30L3.70,17.93L5.49,15.92L4.62,13.83L1.94,13.67L1.94,10.33L4.62,10.17L5.49,8.08L3.70,6.07L6.07,3.70L8.08,5.49L10.17,4.62L10.33,1.94L13.67,1.94L13.83,4.62L15.92,5.49L17.93,3.70L20.30,6.07L18.51,8.08ZM15.40,12A3.4,3.4 0 1,0 8.60,12A3.4,3.4 0 1,0 15.40,12Z",
 };
 const icon = (name, cls = "ic") =>
   `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICON[name]}"/></svg>`;
@@ -622,8 +658,36 @@ const EN = {
       "notcommunicating": "Not communicating",
       "normal": "Normal"
     },
+    "settings": {
+      "title": "Settings",
+      "scope": "Saved with the integration: it holds for every card and for the sidebar page, for every load center of this Leviton account.",
+      "overridden": "This card has a Panel load setting of its own, which wins here.",
+      "failed": "Couldn't save the setting. Try again.",
+      "this_panel": "This load center",
+      "type": "Panel type",
+      "type_main": "Main panel (main breaker)",
+      "type_main_hidden": "Main panel (hide main breaker)",
+      "type_sub": "Sub-panel (no main breaker)",
+      "capacity": "Load capacity (A)",
+      "capacity_overridden": "This card has a load capacity of its own, which wins here.",
+      "fed": "Fed from",
+      "fed_none": "Not fed from another load center",
+      "fed_size": "Feeding breaker size (A)",
+      "fed_size_help": "Only needed when that isn't a smart breaker.",
+      "err_loop": "That would make load centers feed each other in a circle.",
+      "err_same": "Another load center is already fed from that breaker.",
+      "save": "Save",
+      "saved": "Saved.",
+      "invalid_size": "Enter a size from 1 to 1200 A.",
+      "capacity_help": "What this load center can carry, in amps: its main breaker's rating, or the rating of what feeds it. Leave empty for none.",
+      "no_grid": "No Grid CT clamp was found for this load center, so the panel keeps showing the breakers' total. If a clamp measures what feeds it, put \"Grid\" in its name.",
+      "restart": "Restart Home Assistant to finish installing this update, then reload the page."
+    },
     "meter": {
       "panel_load": "Panel load",
+      "solar": "Solar",
+      "monitored": "Monitored",
+      "unmonitored": "Unmonitored",
       "leg_1": "Leg 1",
       "leg_2": "Leg 2",
       "frequency": "Frequency",
@@ -709,6 +773,7 @@ const EN = {
       "operational_state": "Operational state",
       "diagnostics": "Diagnostics",
       "breaker_state": "Breaker state",
+      "first_pole": "First pole",
       "second_pole": "Second pole",
       "remote_state": "Remote state",
       "previous_state": "Previous state",
@@ -770,6 +835,11 @@ const EN = {
     "appearance_auto": "Follow theme",
     "appearance_light": "Bright",
     "appearance_dark": "Dimmed",
+    "panel_load": "Panel load shows",
+    "panel_load_auto": "As set in the integration's options",
+    "panel_load_monitored": "What the breakers add up to",
+    "panel_load_grid": "Grid power, split into monitored and unmonitored",
+    "panel_load_help": "Grid power uses your Grid CT clamp, so it counts every circuit, including those without a smart breaker, and goes below zero while you export. With solar on a smart breaker, set that breaker's Circuit Type to Solar in the My Leviton app, so that it is shown as Solar and left out of Monitored.",
     "load_capacity": "Load capacity (optional)",
     "load_capacity_help": "What this load center can carry, in amps: its main breaker's rating, or the rating of what feeds it. Leave empty to use the capacity set in the integration's options."
   }
@@ -968,7 +1038,7 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
 
   // The detail sheet, a question and a sub-panel, whichever are open.
   _closeDialogs() {
-    for (const dlg of [this._dlgDetail, this._dlgConfirm, this._dlgSub]) {
+    for (const dlg of [this._dlgDetail, this._dlgConfirm, this._dlgSub, this._dlgSettings]) {
       if (dlg && dlg.open) dlg.close();
     }
   }
@@ -998,15 +1068,18 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
       <dialog class="dlg dlg--detail" aria-labelledby="ldp-detail-name"><div class="dlg-in"></div></dialog>
       <dialog class="dlg dlg--confirm" role="alertdialog" aria-labelledby="ldp-cf-title" aria-describedby="ldp-cf-body"><div class="dlg-in"></div></dialog>
       <dialog class="dlg dlg--sub" aria-labelledby="ldp-sub-title"><div class="dlg-in"></div></dialog>
+      <dialog class="dlg dlg--settings" aria-labelledby="ldp-set-title"><div class="dlg-in"></div></dialog>
     `;
     this._content = root.querySelector(".content");
     this._dlgDetail = root.querySelector(".dlg--detail");
     this._dlgConfirm = root.querySelector(".dlg--confirm");
     this._dlgSub = root.querySelector(".dlg--sub");
+    this._dlgSettings = root.querySelector(".dlg--settings");
 
     // One delegated listener for everything — the panel DOM is rebuilt when
     // its structure changes, the listener survives that.
     root.addEventListener("click", (ev) => this._onClick(ev));
+    root.addEventListener("change", (ev) => this._onChange(ev));
     root.addEventListener("pointerover", (ev) => this._hot(ev, true));
     root.addEventListener("pointerout", (ev) => this._hot(ev, false));
     // Image errors don't bubble; capture them to fall back to the served path.
@@ -1608,6 +1681,9 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
       this._mainDrawn(ca),
       Object.keys(d.panel.roles).sort(),
       d.cts.map((c) => [c.deviceId, c.name]),
+      (this._gridClamp(st, d) || {}).deviceId || "",
+      !!this._gridClamp(st, d) && this._solarBreakers(st, d).length > 0,
+      this._canSettings(d),
       placed.map((p) => [
         p.column,
         p.row,
@@ -1796,9 +1872,71 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
     return Number(layout && layout.orientation) === 180;
   }
 
+  // The grid clamp, when this card shows the grid as the panel load: as its
+  // own panel_load says, or else as the integration's options do.
+  _gridClamp(states, d) {
+    const cloud = d.panel.roles.cloud;
+    return panelLoadMode(this._config.panel_load, cloud ? states[cloud] : null) === "grid" ? this._gridCandidate(states, d) : null;
+  }
+
+  // With the grid shown as the panel load, the header's total is this clamp's
+  // reading and its own cell makes way for monitored and unmonitored load.
+  // Without one the card keeps showing what its breakers add up to. A clamp's
+  // usage_type is read from its state as it is now: it can arrive after the
+  // card was first drawn, and the registry (which discovery waits on) not
+  // change meanwhile.
+  _gridCandidate(states, d) {
+    const cloud = d.panel.roles.cloud;
+    // "sub" is also what a load center nobody has set is published as.
+    const type = layoutOf(cloud, cloud ? states[cloud] : null).panel_type;
+    return pickGridClamp(
+      d.cts,
+      (c) => {
+        const s = states[c.roles.watts];
+        return s && s.attributes ? s.attributes.usage_type : null;
+      },
+      type === "main" || type === "main_hidden"
+    );
+  }
+
+  // The smart breakers that are solar ones: Circuit Type "Solar" in the My
+  // Leviton app. Their watts are signed, positive for what they feed into the
+  // panel and negative for what they draw from it.
+  _solarBreakers(states, d) {
+    return (d.breakers || []).filter((b) => {
+      const s = states[b.roles.breakerState];
+      return !!s && !!s.attributes && s.attributes.branch_type === "Solar";
+    });
+  }
+
+  // What the solar breakers feed in now, shown beside a grid panel load: the
+  // panel's Watts sensor leaves it out of the load. Nothing without a solar
+  // breaker; no number while one of them has no reading.
+  _solarFeed(states, d) {
+    const found = this._solarBreakers(states, d);
+    if (!found.length) return {};
+    let fed = 0;
+    for (const b of found) {
+      const s = states[b.roles.watts];
+      const w = s ? numOrNull(s.state) : null;
+      if (w === null) return { solar: null };
+      fed += Math.max(0, w);
+    }
+    return { solar: fed };
+  }
+
+  // The settings gear is for administrators, because saving a setting changes
+  // the integration's options. It needs the panel's Cloud Connected entity,
+  // which publishes them, and is left off a panel inside a sub-panel dialog.
+  _canSettings(d) {
+    const user = this._hass && this._hass.user;
+    return !!(user && user.is_admin && d.panel.roles.cloud && this._config.device_id && !this._noSettings);
+  }
+
   _headDynamics(st, d) {
     const r = d.panel.roles;
     const val = (eid) => (eid && st[eid] ? numOrNull(st[eid].state) : null);
+    const gridClamp = this._gridClamp(st, d);
     const cloud = r.cloud ? st[r.cloud] : null;
     const layout = layoutOf(r.cloud, cloud);
     const fedFrom = layout.fed_from;
@@ -1824,6 +1962,12 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
       overVoltage: !!(r.overVoltage && st[r.overVoltage] && st[r.overVoltage].state === "on"),
       underVoltage: !!(r.underVoltage && st[r.underVoltage] && st[r.underVoltage].state === "on"),
       cts: d.cts.map((c) => ({ name: c.name, watts: val(c.roles.watts), eid: c.roles.watts || c.roles.amps })),
+      // panel_load: grid. What the grid clamp reads is the load center's whole
+      // load; the breakers' own sum is the part of it that is monitored.
+      grid: !!gridClamp,
+      gridWatts: gridClamp ? val(gridClamp.roles.watts) : null,
+      // Only with solar breakers: what they feed in.
+      ...(gridClamp ? this._solarFeed(st, d) : {}),
     };
   }
 
@@ -1968,6 +2112,11 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
         : "";
 
     let meter = "";
+    const grid = this._gridClamp(this._hass.states, this._disc);
+    const solar = !!grid && this._solarBreakers(this._hass.states, this._disc).length > 0;
+    // A number the card works out itself has no entity to open.
+    const sum = (key, cap) =>
+      `<div class="m-cell m-cell--static"><span class="m-cap">${esc(cap)}</span><span class="m-val" data-h="${key}"></span></div>`;
     if (cfg.show_panel_info) {
       const cells = [
         cell("l1", t("card.meter.leg_1"), r.voltsL1 || r.ampsL1),
@@ -1975,11 +2124,21 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
         cell("freq", t("card.meter.frequency"), r.freqL1 || r.freqL2),
         cell("today", t("card.meter.today"), r.dailyConsumption),
         r.dailyImport ? cell("todayImport", t("card.meter.today_import"), r.dailyImport) : "",
-        ...this._disc.cts.map((c, i) => cell(`ct${i}`, c.name, c.roles.watts || c.roles.amps)),
+        ...this._disc.cts.map((c, i) =>
+          c === grid
+            ? [
+                solar ? sum("solar", t("card.meter.solar")) : "",
+                r.watts ? cell("monitored", t("card.meter.monitored"), r.watts) : "",
+                sum("unmonitored", t("card.meter.unmonitored")),
+              ].join("")
+            : cell(`ct${i}`, c.name, c.roles.watts || c.roles.amps)
+        ),
       ].join("");
       meter = `
         <div class="meter">
-          <button type="button" class="m-main" data-act="more" data-eid="${esc(r.watts || "")}" ${r.watts ? "" : "disabled"}>
+          <button type="button" class="m-main" data-act="more" data-eid="${esc((grid ? grid.roles.watts : r.watts) || "")}" ${
+            grid || r.watts ? "" : "disabled"
+          }>
             <span class="m-cap">${esc(t("card.meter.panel_load"))}</span>
             <span class="m-read"><span class="m-big" data-h="total"></span><span class="m-amps" data-h="amps"></span></span>
             <span class="m-use" data-h="use" hidden><span class="m-usebar"><i data-h="useFill"></i></span><span class="m-usecap" data-h="useCap"></span></span>
@@ -1997,6 +2156,13 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
             ${led("cloud", t("card.meter.cloud"), r.cloud)}
             ${led("wifi", t("card.meter.wifi"), r.wifi)}
             ${led("fw", t("card.meter.update"), r.firmware)}
+            ${
+              this._canSettings(this._disc)
+                ? `<button type="button" class="gear" data-act="settings" title="${esc(t("card.settings.title"))}" aria-label="${esc(
+                    t("card.settings.title")
+                  )}">${icon("gear")}</button>`
+                : ""
+            }
           </div>
         </div>
         ${meter}
@@ -2063,6 +2229,7 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
       if (el) this._patchSlot(s, el);
     }
     this._patchHead(m.head);
+    this._syncSettings();
   }
 
   // Watts and amps as separate spans, so narrow cards can drop the amps.
@@ -2214,11 +2381,21 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
     const dash = "—";
 
     if (els.total) {
-      const w = h.watts;
+      const w = h.grid ? h.gridWatts : h.watts;
       let big = dash;
       if (w !== null) big = Math.abs(w) >= 1000 ? `${this._nf(2).format(w / 1000)} kW` : `${this._nf(0).format(w)} W`;
       text("total", big);
-      text("amps", h.amps !== null ? `${nf1.format(h.amps)} A` : "");
+      // The amps are the legs' own, so they belong to the breakers' share.
+      text("amps", !h.grid && h.amps !== null ? `${nf1.format(h.amps)} A` : "");
+    }
+    if (h.grid) {
+      const solar = h.solar === undefined ? 0 : h.solar;
+      if (h.solar !== undefined) text("solar", solar !== null ? this._watts(solar) : dash);
+      text("monitored", h.watts !== null ? this._watts(h.watts) : dash);
+      // What the load center uses is the grid's reading plus what solar feeds
+      // in. The clamp and the breakers are not read at the same instant.
+      const known = h.gridWatts !== null && h.watts !== null && solar !== null;
+      text("unmonitored", known ? this._watts(Math.max(0, h.gridWatts + solar - h.watts)) : dash);
     }
     if (els.use) {
       // How much of what feeds it the load center uses, on its busier leg.
@@ -2397,8 +2574,240 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
       case "s-close":
         this._dlgSub.close();
         break;
+      case "settings":
+        this._openSettings();
+        break;
+      case "set-close":
+        this._dlgSettings.close();
+        break;
+      case "set-save":
+        this._saveSettings();
+        break;
       default:
         break;
+    }
+  }
+
+  // A choice in the settings sheet is kept as a draft until Save.
+  _onChange(ev) {
+    const el = ev.target;
+    const what = el && el.dataset && el.dataset.set;
+    if (!["panel_load", "type", "rating", "fed", "fed_rating"].includes(what) || this._savingSetting) return;
+    let value = el.value;
+    if (what === "rating" || what === "fed_rating") {
+      // An empty box takes the size away.
+      const text = el.value.trim();
+      value = text === "" ? null : Number(text);
+      if (value !== null && !(value >= 1 && value <= 1200)) {
+        this._settingError("card.settings.invalid_size");
+        this._renderPanelFields();
+        return;
+      }
+    }
+    this._draft = { ...this._draft, [what]: value };
+    this._settingError(null);
+    this._settingStatus(null);
+    // The size of what feeds it is asked only while something does.
+    if (what === "fed") this._renderPanelFields("fed");
+    if (what === "panel_load") this._syncSettings();
+    this._syncSave();
+  }
+
+  // The settings sheet: what the integration's options say about how the card
+  // shows a load center. They are saved with the integration (administrators
+  // only), so they hold for every card and for the sidebar page.
+  _openSettings() {
+    if (!this._disc || !this._canSettings(this._disc)) return;
+    const t = this._t;
+    const inner = this._dlgSettings.querySelector(".dlg-in");
+    inner.innerHTML = `
+      <div class="sub-h">
+        <h2 class="sub-t" id="ldp-set-title">${esc(t("card.settings.title"))}</h2>
+        <button type="button" class="icon-btn" data-act="set-close" aria-label="${esc(t("card.action.close"))}" autofocus>${icon("close")}</button>
+      </div>
+      <div class="set-b">
+        <label class="set-l" for="ldp-set-load">${esc(t("editor.panel_load"))}</label>
+        <select class="set-s" id="ldp-set-load" data-set="panel_load" aria-describedby="ldp-set-help">
+          <option value="monitored">${esc(t("editor.panel_load_monitored"))}</option>
+          <option value="grid">${esc(t("editor.panel_load_grid"))}</option>
+        </select>
+        <p class="set-p" id="ldp-set-help">${esc(t("editor.panel_load_help"))}</p>
+        <p class="set-p" data-set="own" hidden>${esc(t("card.settings.overridden"))}</p>
+        <p class="set-p set-err" data-set="nogrid" hidden>${esc(t("card.settings.no_grid"))}</p>
+        <div class="set-b set-in" data-set="panel" hidden></div>
+        <p class="set-p">${esc(t("card.settings.scope"))}</p>
+        <p class="set-p set-err" data-set="err" role="alert" hidden></p>
+        <div class="set-f">
+          <button type="button" class="set-save" data-act="set-save" disabled>${esc(t("card.settings.save"))}</button>
+          <span class="set-status" data-set="status" role="status" aria-live="polite"></span>
+        </div>
+      </div>`;
+    this._panelSettings = null;
+    this._draft = {};
+    this._savedLoad = null;
+    // The sheet has to be open before it is filled in: _syncSettings leaves a
+    // closed one alone.
+    if (!this._dlgSettings.open) this._dlgSettings.showModal();
+    this._syncSettings();
+    this._loadPanelSettings();
+  }
+
+  _settingError(key) {
+    const err = this._dlgSettings && this._dlgSettings.querySelector('[data-set="err"]');
+    if (!err) return;
+    err.textContent = key ? this._t(key) : "";
+    err.hidden = !key;
+  }
+
+  _settingStatus(key) {
+    const status = this._dlgSettings && this._dlgSettings.querySelector('[data-set="status"]');
+    if (status) status.textContent = key ? this._t(key) : "";
+  }
+
+  // Save is there while there is something to save.
+  _syncSave() {
+    const save = this._dlgSettings && this._dlgSettings.querySelector('[data-act="set-save"]');
+    if (save) save.disabled = !!this._savingSetting || !Object.keys(this._draft || {}).length;
+  }
+
+  _lockSettings(on) {
+    for (const el of this._dlgSettings.querySelectorAll("select, input")) el.disabled = on;
+  }
+
+  // What the integration's options say about this load center itself: its
+  // type and capacity, and what feeds it. Left out when they can't be read.
+  async _loadPanelSettings() {
+    const seq = (this._setSeq = (this._setSeq || 0) + 1);
+    try {
+      const view = await this._hass.callWS({ type: "ldata/panel_settings", device_id: this._config.device_id });
+      if (seq !== this._setSeq) return;
+      this._panelSettings = view;
+      this._renderPanelFields();
+    } catch (_e) {
+      // Without them the sheet still has the panel load setting.
+    }
+  }
+
+  // The load center's own fields: what is saved, with the draft over it.
+  _renderPanelFields(focus) {
+    const box = this._dlgSettings && this._dlgSettings.querySelector('[data-set="panel"]');
+    const v = this._panelSettings;
+    if (!box) return;
+    if (!v) {
+      box.hidden = true;
+      return;
+    }
+    const t = this._t;
+    const draft = this._draft || {};
+    const pick = (key, saved) => (key in draft ? draft[key] : saved);
+    const type = pick("type", v.type);
+    const rating = pick("rating", v.rating);
+    const fed = v.fed ? pick("fed", v.fed.value) : null;
+    const fedRating = v.fed ? pick("fed_rating", v.fed.rating) : null;
+    const opt = (value, label, now) => `<option value="${esc(value)}"${value === now ? " selected" : ""}>${esc(label)}</option>`;
+    const size = (n) => (n === null || n === undefined ? "" : String(n));
+    const kinds = [
+      ["main", t("card.settings.type_main")],
+      ["main_hidden", t("card.settings.type_main_hidden")],
+      ["sub", t("card.settings.type_sub")],
+    ];
+    let html = `
+      <h3 class="set-h">${esc(t("card.settings.this_panel"))}</h3>
+      <label class="set-l" for="ldp-set-type">${esc(t("card.settings.type"))}</label>
+      <select class="set-s" id="ldp-set-type" data-set="type">
+        ${kinds.map(([k, label]) => opt(k, label, type)).join("")}
+      </select>
+      <label class="set-l" for="ldp-set-cap">${esc(t("card.settings.capacity"))}</label>
+      <input class="set-s" id="ldp-set-cap" type="number" inputmode="numeric" min="1" max="1200" step="1" data-set="rating" value="${esc(size(rating))}" aria-describedby="ldp-set-caphelp">
+      <p class="set-p" id="ldp-set-caphelp">${esc(t("card.settings.capacity_help"))}</p>`;
+    if (this._config.load_capacity) html += `<p class="set-p">${esc(t("card.settings.capacity_overridden"))}</p>`;
+    if (v.fed) {
+      html += `
+      <label class="set-l" for="ldp-set-fed">${esc(t("card.settings.fed"))}</label>
+      <select class="set-s" id="ldp-set-fed" data-set="fed">
+        ${v.fed.choices.map((c) => opt(c.value, c.value === "none" ? t("card.settings.fed_none") : c.label, fed)).join("")}
+      </select>`;
+      if (fed !== "none") {
+        html += `
+      <label class="set-l" for="ldp-set-fedsize">${esc(t("card.settings.fed_size"))}</label>
+      <input class="set-s" id="ldp-set-fedsize" type="number" inputmode="numeric" min="1" max="1200" step="1" data-set="fed_rating" value="${esc(size(fedRating))}" aria-describedby="ldp-set-fedhelp">
+      <p class="set-p" id="ldp-set-fedhelp">${esc(t("card.settings.fed_size_help"))}</p>`;
+      }
+    }
+    box.innerHTML = html;
+    box.hidden = false;
+    const again = focus && box.querySelector(`[data-set="${focus}"]`);
+    if (again) again.focus();
+  }
+
+  // The sheet shows what the integration has, with the draft over it, and
+  // says when this card's own panel_load makes the card ignore it.
+  _syncSettings() {
+    if (!this._dlgSettings || !this._dlgSettings.open || this._savingSetting || !this._disc) return;
+    const cloud = this._disc.panel.roles.cloud;
+    const state = cloud && this._hass ? this._hass.states[cloud] : null;
+    const select = this._dlgSettings.querySelector('[data-set="panel_load"]');
+    const own = this._dlgSettings.querySelector('[data-set="own"]');
+    const stored = state && state.attributes && state.attributes.panel_load === "grid" ? "grid" : "monitored";
+    // A value just saved is kept on show until the entity says so too.
+    if (this._savedLoad && this._savedLoad === stored) this._savedLoad = null;
+    const draft = this._draft || {};
+    const value = "panel_load" in draft ? draft.panel_load : this._savedLoad || stored;
+    if (select) select.value = value;
+    const mine = this._config.panel_load;
+    if (own) own.hidden = !(mine === "grid" || mine === "monitored");
+    // Grid power needs a Grid CT clamp; without one the header keeps showing
+    // the breakers' total, and the sheet says why.
+    const nogrid = this._dlgSettings.querySelector('[data-set="nogrid"]');
+    if (nogrid) nogrid.hidden = !(value === "grid" && mine !== "monitored" && !this._gridCandidate(this._hass.states, this._disc));
+  }
+
+  // Everything chosen since the sheet opened is saved together. What was
+  // saved leaves the draft; what was not (a refusal, a failure) stays in it.
+  async _saveSettings() {
+    const draft = this._draft || {};
+    if (!this._hass || !this._dlgSettings || this._savingSetting || !Object.keys(draft).length) return;
+    this._savingSetting = true;
+    this._settingError(null);
+    this._settingStatus(null);
+    this._lockSettings(true);
+    this._syncSave();
+    try {
+      if ("panel_load" in draft) {
+        await this._hass.callWS({
+          type: "ldata/display_options",
+          device_id: this._config.device_id,
+          options: { panel_load: draft.panel_load },
+        });
+        this._savedLoad = draft.panel_load;
+        delete this._draft.panel_load;
+      }
+      const changes = {};
+      for (const key of ["type", "rating", "fed", "fed_rating"]) if (key in draft) changes[key] = draft[key];
+      if (Object.keys(changes).length) {
+        this._panelSettings = await this._hass.callWS({
+          type: "ldata/panel_settings_save",
+          device_id: this._config.device_id,
+          changes,
+        });
+        for (const key of Object.keys(changes)) delete this._draft[key];
+      }
+      this._settingStatus("card.settings.saved");
+    } catch (e) {
+      const known = {
+        sub_panel_loop: "card.settings.err_loop",
+        sub_panel_same_breaker: "card.settings.err_same",
+        // The integration was updated, but Home Assistant has not been
+        // restarted since: it doesn't know the command yet.
+        unknown_command: "card.settings.restart",
+      };
+      this._settingError(known[e && e.code] || "card.settings.failed");
+    } finally {
+      this._savingSetting = false;
+      this._lockSettings(false);
+      this._renderPanelFields();
+      this._syncSettings();
+      this._syncSave();
     }
   }
 
@@ -2598,6 +3007,7 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
       </div>
       <div class="sub-b"></div>`;
     const card = document.createElement("ldata-panel-card");
+    card._noSettings = true;
     // Shown the way this card shows its own panel. Settings that belong to
     // this panel (its orientation, main breaker and sub_panels) stay here.
     const cfg = this._config;
@@ -2787,22 +3197,25 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
     const d = (key, vars) => this._t(`card.detail.${key}`, vars);
     const yesNo = (v) => (v === true ? d("yes") : v === false ? d("no") : "—");
     const raw = (v) => this._raw(v);
+    // A breaker that two accessories meter: each energy row adds both poles
+    // up, and is followed by what each pole reads.
+    const pair = s.pair || [];
+    const energy = (label, role) => {
+      const total = { label, eid: r[role], plus: pair.map((x) => x.roles[role]) };
+      if (!pair.length) return [total];
+      // Set under the total, or named in full when there is none to sit under.
+      const pole = (name, eid) =>
+        r[role] ? { label: name, under: label, eid } : { label: `${label} · ${name}`, eid };
+      return [total, pole(d("first_pole"), r[role]), ...pair.map((x) => pole(d("second_pole"), x.roles[role]))];
+    };
     const sections = [
       [
         d("energy"),
         [
-          { label: d("today"), eid: r.dailyConsumption, plus: (s.pair || []).map((x) => x.roles.dailyConsumption) },
-          { label: d("today_import"), eid: r.dailyImport, plus: (s.pair || []).map((x) => x.roles.dailyImport) },
-          { label: d("lifetime"), eid: r.consumption, plus: (s.pair || []).map((x) => x.roles.consumption) },
-          { label: d("lifetime_import"), eid: r.import, plus: (s.pair || []).map((x) => x.roles.import) },
-          // A breaker that two accessories meter: the rows above add both
-          // poles up, and the other accessory's own are here.
-          ...(s.pair || []).flatMap((x) => [
-            { label: `${d("today")} · ${d("second_pole")}`, eid: x.roles.dailyConsumption },
-            { label: `${d("today_import")} · ${d("second_pole")}`, eid: x.roles.dailyImport },
-            { label: `${d("lifetime")} · ${d("second_pole")}`, eid: x.roles.consumption },
-            { label: `${d("lifetime_import")} · ${d("second_pole")}`, eid: x.roles.import },
-          ]),
+          ...energy(d("today"), "dailyConsumption"),
+          ...energy(d("today_import"), "dailyImport"),
+          ...energy(d("lifetime"), "consumption"),
+          ...energy(d("lifetime_import"), "import"),
         ],
       ],
       [
@@ -2849,12 +3262,22 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
     ];
     // An entity is named after its device ("Inlaw Suite Lifetime"), which for
     // a breaker that accessories meter is an accessory's, not the breaker's.
-    const others = (s.others || []).map((eid) => ({ label: this._friendly(eid, s.deviceName || s.name), eid }));
-    for (const x of s.pair || []) {
-      // Its energy has rows of its own above; the rest of what it has is here.
-      const shown = new Set([x.roles.dailyConsumption, x.roles.dailyImport, x.roles.consumption, x.roles.import]);
-      for (const eid of [...Object.values(x.roles), ...(x.others || [])]) {
-        if (eid && !shown.has(eid)) others.push({ label: `${d("second_pole")}: ${this._friendly(eid, x.name)}`, eid });
+    const others = pair.length
+      ? []
+      : (s.others || []).map((eid) => ({ label: this._friendly(eid, s.deviceName || s.name), eid }));
+    // With two accessories, both poles' own are here, the first's too: the
+    // tiles add the two up, and the sections above read the first one only.
+    const poles = pair.length
+      ? [
+          [d("first_pole"), r, s.others, s.deviceName || s.name],
+          ...pair.map((x) => [d("second_pole"), x.roles, x.others, x.name]),
+        ]
+      : [];
+    for (const [pole, roles, rest, device] of poles) {
+      // Its energy has rows of its own above.
+      const shown = new Set([roles.dailyConsumption, roles.dailyImport, roles.consumption, roles.import]);
+      for (const eid of [...Object.values(roles), ...(rest || [])]) {
+        if (eid && !shown.has(eid)) others.push({ label: `${pole}: ${this._friendly(eid, device)}`, eid });
       }
     }
     if (others.length) sections.push([d("other_entities"), others]);
@@ -2867,8 +3290,11 @@ class LdataPanelCard extends LanguageMixin(HTMLElement) {
       html += `<section class="sec"><h3 class="sec-t">${esc(title)}</h3><div class="rows">`;
       for (const row of present) {
         const idx = this._detailRowDefs.push(row) - 1;
-        html += `<button type="button" class="row" data-act="more" data-eid="${esc(row.eid)}">
-            <span class="row-l">${esc(row.label)}</span><span class="row-v" data-row="${idx}">—</span>${icon("chevron", "ic row-c")}
+        // A pole's row sits under the total it is part of, which a screen
+        // reader is told in words.
+        const under = row.under ? `<span class="vh">${esc(row.under)} · </span>` : "";
+        html += `<button type="button" class="row${row.under ? " row--sub" : ""}" data-act="more" data-eid="${esc(row.eid)}">
+            <span class="row-l">${under}${esc(row.label)}</span><span class="row-v" data-row="${idx}">—</span>${icon("chevron", "ic row-c")}
           </button>`;
       }
       html += "</div></section>";
@@ -3183,6 +3609,21 @@ button { font: inherit; }
   text-transform: uppercase;
 }
 .ind b { font-weight: inherit; }
+.gear {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7em;
+  height: 1.7em;
+  margin: -0.4em -0.3em;
+  border-radius: 50%;
+  cursor: pointer;
+  color: var(--ink-3);
+}
+.gear .ic { width: 1.15em; height: 1.15em; }
+.gear:hover { color: var(--ink); }
+.gear:focus-visible { outline: 2px solid var(--ldp-focus); outline-offset: 2px; }
 .ind:focus-visible, .m-main:focus-visible, .m-cell:focus-visible, .lbl:focus-visible {
   outline: 2px solid var(--ldp-focus);
   outline-offset: 2px;
@@ -3226,6 +3667,7 @@ button { font: inherit; }
    over each other: as two grid columns, Safari could leave the watts' column
    narrower than the number once the card's size changed. */
 .m-main { all: unset; display: block; justify-self: start; cursor: pointer; }
+.m-cell--static, .m-cell--static:hover .m-val { cursor: default; text-decoration: none !important; }
 .m-main:disabled { cursor: default; }
 .m-main .m-cap { display: block; }
 .m-read { display: block; white-space: nowrap; }
@@ -3251,13 +3693,18 @@ button { font: inherit; }
 .m-amps { margin-left: 0.55em; color: var(--ink-2); font-size: 0.98em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .m-amps:empty { display: none; }
 /* Share of the feeding (or main) breaker in use, coloured as the circuit bars. */
-.m-use { display: flex; align-items: center; gap: 0.5em; margin-top: 0.3em; }
+/* The line takes the column's width and never more: its bar gives way, then
+   its words go to a second line. A browser that sized the column by the number
+   alone would otherwise lay it over the readings beside it, so the column also
+   has a width of its own while the line shows. */
+.m-main:has(> .m-use:not([hidden])) { min-width: 11em; }
+.m-use { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.5em; width: 0; min-width: 100%; margin-top: 0.3em; }
 .m-use[hidden] { display: none; }
-.m-usebar { flex: 0 0 5.5em; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--ink-2) 22%, transparent); overflow: hidden; }
+.m-usebar { flex: 1 1 1.5em; max-width: 5.5em; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--ink-2) 22%, transparent); overflow: hidden; }
 .m-usebar i { display: block; width: 0; height: 100%; background: #2f9a4f; transition: width 0.4s ease; }
 .m-use[data-load="warn"] .m-usebar i { background: #d98d00; }
 .m-use[data-load="high"] .m-usebar i { background: #d5371f; }
-.m-usecap { color: var(--ink-2); font-size: 0.78em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.m-usecap { color: var(--ink-2); font-size: 0.78em; font-variant-numeric: tabular-nums; }
 .m-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.4em, 1fr)); gap: 0.5em 0; min-width: 0; }
 .m-cell {
   all: unset;
@@ -3574,6 +4021,7 @@ dialog.dlg[open] .dlg-in { animation: ldp-pop .18s ease-out; }
   box-shadow: 0 24px 64px rgba(0,0,0,.35), 0 2px 8px rgba(0,0,0,.2);
 }
 .dlg--sub .dlg-in { width: min(640px, calc(100vw - 20px - var(--ldp-inset-x))); }
+.dlg--settings .dlg-in { width: min(440px, calc(100vw - 20px - var(--ldp-inset-x))); }
 .dlg--confirm .dlg-in { width: min(400px, calc(100vw - 20px - var(--ldp-inset-x))); padding: 20px 20px 16px; }
 .ic { width: 20px; height: 20px; fill: currentColor; flex: none; }
 .icon-btn {
@@ -3790,6 +4238,9 @@ button.tile:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-
 }
 .row:hover { background: color-mix(in srgb, var(--primary-text-color, #000) 5%, transparent); }
 .row-l { flex: 1 1 auto; min-width: 0; color: var(--primary-text-color); }
+.row--sub { position: relative; min-height: 32px; }
+.row--sub .row-l { padding-left: 14px; color: var(--secondary-text-color, #6b6b6b); }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .row-v { flex: 0 1 auto; min-width: 0; text-align: right; color: var(--secondary-text-color, #6b6b6b); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .row-v[data-tone="good"] { color: var(--success-color, #2e9e4a); }
 .row-v[data-tone="bad"] { color: var(--error-color, #db4437); font-weight: 600; }
@@ -3817,6 +4268,41 @@ button.tile:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-
 .sub-h { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 8px 6px 20px; background: var(--ha-card-background, var(--card-background-color, #fff)); }
 .sub-t { margin: 0; font-size: 18px; font-weight: 600; }
 .sub-b { padding: 0 10px 14px; }
+.set-b { display: flex; flex-direction: column; gap: 10px; padding: 4px 20px 20px; }
+.set-l { font-weight: 600; }
+.set-s {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--divider-color, #d0d0d0);
+  background: var(--card-background-color, #fff);
+  color: var(--primary-text-color, #1f1f1f);
+  font: inherit;
+}
+.set-s:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 2px; }
+.set-s:disabled { opacity: .55; }
+.set-p { margin: 0; color: var(--secondary-text-color, #555); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.set-err { color: var(--error-color, #db4437); }
+.set-p[hidden], .set-b[hidden] { display: none; }
+.set-in { padding: 0; }
+.set-h { margin: 6px 0 0; font-size: 15px; font-weight: 600; }
+.set-f { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.set-save {
+  min-height: 40px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--primary-color, #03a9f4);
+  color: var(--text-primary-color, #fff);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.set-save:disabled { opacity: .45; cursor: default; }
+.set-save:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 2px; }
+.set-status { color: var(--secondary-text-color, #555); font-size: 13px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -3865,6 +4351,19 @@ function editorSchema(t) {
         },
       },
     },
+    {
+      name: "panel_load",
+      selector: {
+        select: {
+          mode: "dropdown",
+          options: [
+            { value: "auto", label: t("editor.panel_load_auto") },
+            { value: "monitored", label: t("editor.panel_load_monitored") },
+            { value: "grid", label: t("editor.panel_load_grid") },
+          ],
+        },
+      },
+    },
     { name: "load_capacity", selector: { number: { min: 0, max: 600, step: 5, mode: "box", unit_of_measurement: "A" } } },
   ];
 }
@@ -3887,11 +4386,13 @@ const EDITOR_LABELS = {
   confirm: "editor.confirm",
   show_panel_info: "editor.show_panel_info",
   appearance: "editor.appearance",
+  panel_load: "editor.panel_load",
   load_capacity: "editor.load_capacity",
 };
 
 const EDITOR_HELP = {
   device_id: "editor.panel_help",
+  panel_load: "editor.panel_load_help",
   load_capacity: "editor.load_capacity_help",
 };
 
@@ -3902,6 +4403,7 @@ const EDITOR_DEFAULTS = {
   confirm: true,
   show_panel_info: true,
   appearance: "auto",
+  panel_load: "auto",
 };
 
 class LdataPanelCardEditor extends LanguageMixin(HTMLElement) {

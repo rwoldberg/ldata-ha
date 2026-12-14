@@ -52,6 +52,7 @@
                     "allow_led_blink": "Autoriser l'identification",
                     "enable_decora": "Activer les appareils Decora Smart Wi-Fi",
                     "show_sidebar_panel": "Afficher le panneau électrique dans la barre latérale",
+                    "panel_load": "La charge totale affiche",
                     "gap_handling": "Gestion des interruptions de données (ancien micrologiciel uniquement)",
                     "gap_threshold": "Seuil d'interruption (min)",
                     "energy_tracking_mode": "Mode de suivi de l'énergie (panneaux LDATA)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "Lorsque cette option est activée, HA crée un interrupteur par disjoncteur pour faire clignoter sa LED afin de le repérer physiquement. Lorsqu'elle est désactivée, aucune entité de commande de LED n'est créée. Indépendante de « Autoriser la commande des disjoncteurs ».",
                     "enable_decora": "Lorsque cette option est activée, LDATA détecte aussi les interrupteurs, gradateurs, ventilateurs, prises et GFCI Decora Smart Wi-Fi de votre compte et crée leurs entités. Laissez-la désactivée si vous n'en avez pas : cela évite des appels API supplémentaires à chaque mise à jour.",
                     "show_sidebar_panel": "Ajoute à la barre latérale de Home Assistant un élément qui ouvre une vue interactive en pleine page de votre panneau électrique. Si vous avez plusieurs entrées LDATA, cette même page affiche les panneaux électriques de toutes les entrées où cette option est activée.",
+                    "panel_load": "La puissance du réseau utilise votre pince CT réseau ; elle compte donc tous les circuits, y compris ceux sans disjoncteur intelligent. Gardez la somme des disjoncteurs si le solaire alimente ce tableau par un disjoncteur, car la pince mesure alors ce qui reste après le solaire.",
                     "gap_handling": "Solution de repli pour les anciens micrologiciels sans compteurs d'énergie matériels. Détermine comment les capteurs d'énergie journalière des disjoncteurs gèrent les périodes sans données. Ignorer : le plus sûr. Extrapoler : suppose la dernière puissance connue. Moyenne : compromis. Les panneaux dotés du micrologiciel 2.0+ utilisent les compteurs matériels et ignorent ce paramètre.",
                     "gap_threshold": "Durée sans données avant l'activation de la gestion des interruptions (1-30 minutes). Ne s'applique qu'au calcul de repli puissance×temps sur les anciens micrologiciels.",
                     "energy_tracking_mode": "Comment l'énergie consommée des disjoncteurs est suivie sur les panneaux LDATA. Auto (par défaut) : chaque panneau utilise ses compteurs cumulés jusqu'à ce que ses valeurs se révèlent être des deltas horaires (comme sur un DAU), puis le registre des deltas horaires ; le résultat est mémorisé. Deltas horaires : toujours le registre. Compteur cumulé : jamais le registre. Les panneaux WHEM ignorent ce paramètre.",
@@ -107,6 +109,12 @@
                 "skip": "Ignorer — Ne pas cumuler d'énergie pendant les interruptions",
                 "extrapolate": "Extrapoler — Supposer que la dernière puissance connue s'est maintenue",
                 "average": "Moyenne — Utiliser la moyenne entre la dernière puissance connue et celle à la reprise"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "Somme des disjoncteurs",
+                "grid": "Puissance du réseau, répartie entre surveillée et non surveillée"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Ne communique pas",
                 "normal": "Normal"
             },
+            "settings": {
+                "title": "Paramètres",
+                "scope": "Enregistré avec l'intégration : cela vaut pour toutes les cartes et pour la page de la barre latérale, et pour tous les tableaux de ce compte Leviton.",
+                "overridden": "Cette carte a son propre réglage de la charge totale, qui l'emporte ici.",
+                "failed": "Impossible d'enregistrer le réglage. Réessayez.",
+                "this_panel": "Ce panneau",
+                "type": "Type de panneau",
+                "type_main": "Panneau principal (disjoncteur principal)",
+                "type_main_hidden": "Panneau principal (masquer le disjoncteur principal)",
+                "type_sub": "Panneau secondaire (sans disjoncteur principal)",
+                "capacity": "Capacité de charge (A)",
+                "capacity_overridden": "Cette carte a sa propre capacité de charge, qui l'emporte ici.",
+                "fed": "Alimenté par",
+                "fed_none": "Pas alimenté par un autre panneau",
+                "fed_size": "Calibre du disjoncteur d'alimentation (A)",
+                "fed_size_help": "Nécessaire seulement si ce n'est pas un disjoncteur connecté.",
+                "err_loop": "Cela ferait que des panneaux s'alimenteraient mutuellement en boucle.",
+                "err_same": "Un autre panneau est déjà alimenté par ce disjoncteur.",
+                "save": "Enregistrer",
+                "saved": "Enregistré.",
+                "invalid_size": "Saisissez un calibre de 1 à 1200 A.",
+                "restart": "Redémarrez Home Assistant pour terminer l'installation de cette mise à jour, puis rechargez la page.",
+                "no_grid": "Aucune pince CT réseau n'a été trouvée pour ce panneau : le panneau continue d'afficher le total des disjoncteurs. Si une pince CT mesure ce qui l'alimente, mettez « Grid » dans son nom.",
+                "capacity_help": "La charge que ce panneau peut supporter, en ampères : le courant nominal de son disjoncteur principal, ou celui du disjoncteur qui l'alimente. Laissez vide pour n'en indiquer aucune."
+            },
             "meter": {
                 "panel_load": "Charge totale",
+                "solar": "Solaire",
+                "monitored": "Surveillé",
+                "unmonitored": "Non surveillé",
                 "leg_1": "Phase 1",
                 "leg_2": "Phase 2",
                 "frequency": "Fréquence",
@@ -299,6 +335,7 @@
                 "operational_state": "État de fonctionnement",
                 "diagnostics": "Diagnostic",
                 "breaker_state": "État du disjoncteur",
+                "first_pole": "Premier pôle",
                 "second_pole": "Second pôle",
                 "remote_state": "État à distance",
                 "previous_state": "État précédent",
@@ -360,6 +397,11 @@
             "appearance_auto": "Suivre le thème",
             "appearance_light": "Lumineux",
             "appearance_dark": "Tamisé",
+            "panel_load": "La charge totale affiche",
+            "panel_load_auto": "Selon les options de l'intégration",
+            "panel_load_monitored": "Somme des disjoncteurs",
+            "panel_load_grid": "Puissance du réseau, répartie entre surveillée et non surveillée",
+            "panel_load_help": "La puissance réseau utilise votre pince CT réseau (Grid) : elle compte tous les circuits, y compris sans disjoncteur intelligent, et passe sous zéro quand vous injectez. Si le solaire est sur un disjoncteur intelligent, réglez son Circuit Type sur Solar dans l'application My Leviton : il est alors affiché sous Solaire et n'est pas compté dans la charge surveillée.",
             "load_capacity": "Capacité de charge (facultatif)",
             "load_capacity_help": "La charge que ce panneau peut supporter, en ampères : le courant nominal de son disjoncteur principal, ou celui du disjoncteur qui l'alimente. Laissez vide pour utiliser la capacité définie dans les options de l'intégration."
         }

@@ -40,6 +40,18 @@ ENABLE_DECORA_DEFAULT = False
 SHOW_SIDEBAR_PANEL = "show_sidebar_panel"
 SHOW_SIDEBAR_PANEL_DEFAULT = False
 
+# What the panel card's "Panel load" shows: what the breakers add up to, or the
+# grid clamp's reading split into monitored and unmonitored load. A display
+# option (see display_options.py): changing it does not reload the entry.
+PANEL_LOAD = "panel_load"
+PANEL_LOAD_MONITORED = "monitored"
+PANEL_LOAD_GRID = "grid"
+PANEL_LOAD_DEFAULT = PANEL_LOAD_MONITORED
+PANEL_LOAD_LABELS = {
+    PANEL_LOAD_MONITORED: "What the breakers add up to",
+    PANEL_LOAD_GRID: "Grid power, split into monitored and unmonitored",
+}
+
 HA_INFORM_RATE = "ha_inform_rate"
 HA_INFORM_RATE_DEFAULT = 60.0
 HA_INFORM_RATE_MIN = 2.0

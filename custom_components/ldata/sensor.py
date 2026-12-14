@@ -65,6 +65,7 @@ from .ldata_base_entity import (
 from .ldata_ct_entity import LDATACTEntity
 from .ldata_energy import current_daily_date
 from .ldata_entity import LDATAEntity
+from .solar import is_solar
 
 _LOGGER = logging.getLogger(LOGGER_NAME)
 
@@ -2250,7 +2251,7 @@ class LDATATotalUsageSensor(PanelOnlineMixin, LDATAEntity, SensorEntity):
         self._state = self.total_values()
 
     def _panel_leg_totals(self) -> dict:
-        """Sum power/current across all breakers on this panel, once per coordinator update.
+        """Sum the load power/current of this panel's breakers, once per coordinator update.
 
         Shared by the up-to-5 sibling LDATATotalUsageSensor entities per
         panel (Watts/Amps x leg1/leg2, plus the Amps "both" total) that would
@@ -2288,6 +2289,15 @@ class LDATATotalUsageSensor(PanelOnlineMixin, LDATAEntity, SensorEntity):
 
                 p1, p2 = _num("power1"), _num("power2")
                 c1, c2 = _num("current1"), _num("current2")
+
+                if is_solar(breaker_data):
+                    # Feeding the panel is not load. While it draws, each leg
+                    # that draws counts.
+                    if _num("power") >= 0:
+                        continue
+                    p1, p2 = -p1, -p2
+                    c1 = c1 if p1 > 0 else 0.0
+                    c2 = c2 if p2 > 0 else 0.0
 
                 totals["power1"] += max(p1, 0.0)
                 totals["power2"] += max(p2, 0.0)

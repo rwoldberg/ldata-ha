@@ -52,6 +52,7 @@
                     "allow_led_blink": "Azonosítás engedélyezése",
                     "enable_decora": "Decora Smart Wi-Fi eszközök engedélyezése",
                     "show_sidebar_panel": "Elosztótábla megjelenítése az oldalsávban",
+                    "panel_load": "Az összterhelés ezt mutatja",
                     "gap_handling": "Adatkiesés kezelése (csak régebbi firmware esetén)",
                     "gap_threshold": "Adatkiesési küszöb (perc)",
                     "energy_tracking_mode": "Energiakövetési mód (LDATA panelek)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "Ha engedélyezve van, a HA megszakítónként létrehoz egy kapcsolót, amellyel a megszakító LED-je villogtatható, hogy a megszakító könnyen megtalálható legyen az elosztótáblán. Ha le van tiltva, nem jönnek létre LED-vezérlő entitások. Független a „Megszakítók vezérlésének engedélyezése” opciótól.",
                     "enable_decora": "Ha engedélyezve van, az LDATA a fiókjában lévő Decora Smart Wi-Fi kapcsolókat, fényerőszabályzókat, ventilátorokat, aljzatokat és GFCI-ket is felderíti, és entitásokat hoz létre hozzájuk. Hagyja letiltva, ha nincs ilyen eszköze – így elkerülhetők a felesleges API-hívások minden frissítésnél.",
                     "show_sidebar_panel": "Új elemet ad a Home Assistant oldalsávjához, amely az elosztótábla teljes oldalas, interaktív nézetét nyitja meg. Ha több LDATA bejegyzése van, ugyanazon az oldalon jelenik meg minden olyan bejegyzés elosztótáblája, amelynél ez be van kapcsolva.",
+                    "panel_load": "A hálózati teljesítmény a hálózati CT-lakatot használja, így minden áramkört beleszámol, azokat is, amelyeken nincs okos megszakító. Hagyja a megszakítók összegén, ha a napelem megszakítón keresztül táplálja ezt az elosztót, mert ilyenkor a lakat azt méri, ami a napelem után marad.",
                     "gap_handling": "Tartalék megoldás a hardveres energiaszámláló nélküli, régebbi firmware-ekhez. Azt határozza meg, hogyan kezeljék a megszakítók napi energiaérzékelői azokat az időszakokat, amikor nem érkezik adat. Kihagyás: a legbiztonságosabb. Extrapolálás: az utolsó ismert teljesítményt feltételezi. Átlagolás: kompromisszum. A 2.0+ firmware-rel működő elosztótáblák hardveres számlálókat használnak, és figyelmen kívül hagyják ezt a beállítást.",
                     "gap_threshold": "Az adat nélkül eltelt idő, amely után az adatkiesés kezelése életbe lép (1-30 perc). Csak a régebbi firmware-ek teljesítmény×idő alapú tartalék számítására vonatkozik.",
                     "energy_tracking_mode": "Hogyan követi a rendszer a megszakítók által fogyasztott energiát az LDATA paneleken. Automatikus (alapértelmezett): minden panel a saját összesítő számlálóit használja, amíg az értékei nem mutatják, hogy óránkénti különbségekről van szó (mint egy DAU esetén), ezután az óránkénti különbségek nyilvántartására vált; az eredményt megjegyzi. Óránkénti különbségek: mindig a nyilvántartást használja. Összesítő számláló: soha ne használja a nyilvántartást. A WHEMS panelek figyelmen kívül hagyják ezt a beállítást.",
@@ -107,6 +109,12 @@
                 "skip": "Kihagyás – adatkiesés alatt nem számol energiát",
                 "extrapolate": "Extrapolálás – feltételezi, hogy az utolsó ismert teljesítmény változatlan maradt",
                 "average": "Átlagolás – a kiesés előtti utolsó és az utána mért első teljesítmény átlagával számol"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "A megszakítók összege",
+                "grid": "Hálózati teljesítmény, felügyelt és nem felügyelt részre bontva"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Nem kommunikál",
                 "normal": "Normál"
             },
+            "settings": {
+                "title": "Beállítások",
+                "scope": "Az integrációval együtt mentődik: minden kártyára és az oldalsáv oldalára is érvényes, a Leviton-fiók minden elosztójára.",
+                "overridden": "Ennek a kártyának saját Összterhelés-beállítása van, ez az érvényes itt.",
+                "failed": "A beállítást nem sikerült menteni. Próbálja újra.",
+                "this_panel": "Ez az elosztótábla",
+                "type": "Elosztótábla típusa",
+                "type_main": "Főelosztó (főmegszakító)",
+                "type_main_hidden": "Főelosztó (főmegszakító elrejtése)",
+                "type_sub": "Alelosztó (főmegszakító nélkül)",
+                "capacity": "Terhelhetőség (A)",
+                "capacity_overridden": "Ennek a kártyának saját terhelhetősége van, amely itt elsőbbséget élvez.",
+                "fed": "Táplálja",
+                "fed_none": "Nem másik elosztótábláról táplált",
+                "fed_size": "A tápláló kismegszakító mérete (A)",
+                "fed_size_help": "Csak akkor kell, ha az nem okos kismegszakító.",
+                "err_loop": "Ettől az elosztótáblák körben táplálnák egymást.",
+                "err_same": "Erről a kismegszakítóról már egy másik elosztótábla van táplálva.",
+                "save": "Mentés",
+                "saved": "Mentve.",
+                "invalid_size": "Adjon meg 1 és 1200 A közötti méretet.",
+                "restart": "Indítsa újra a Home Assistantet a frissítés telepítésének befejezéséhez, majd töltse újra az oldalt.",
+                "no_grid": "Ehhez az elosztótáblához nem található hálózati CT-lakat, ezért a panel továbbra is a kismegszakítók összegét mutatja. Ha egy áramváltó a betáplálását méri, írja be a nevébe, hogy „Grid”.",
+                "capacity_help": "Mekkora terhelést bír ez az elosztótábla, amperben: a főmegszakítója vagy az azt tápláló megszakító névleges árama. Hagyja üresen, ha nincs."
+            },
             "meter": {
                 "panel_load": "Összterhelés",
+                "solar": "Napelem",
+                "monitored": "Felügyelt",
+                "unmonitored": "Nem felügyelt",
                 "leg_1": "1. fázis",
                 "leg_2": "2. fázis",
                 "frequency": "Frekvencia",
@@ -299,6 +335,7 @@
                 "operational_state": "Üzemállapot",
                 "diagnostics": "Diagnosztika",
                 "breaker_state": "Megszakító állapota",
+                "first_pole": "Első pólus",
                 "second_pole": "Második pólus",
                 "remote_state": "Távoli állapot",
                 "previous_state": "Előző állapot",
@@ -360,6 +397,11 @@
             "appearance_auto": "Téma követése",
             "appearance_light": "Világos",
             "appearance_dark": "Tompított",
+            "panel_load": "Az összterhelés ezt mutatja",
+            "panel_load_auto": "Az integráció beállításai szerint",
+            "panel_load_monitored": "A megszakítók összege",
+            "panel_load_grid": "Hálózati teljesítmény, felügyelt és nem felügyelt részre bontva",
+            "panel_load_help": "A hálózati teljesítmény a Grid áramváltót (CT) használja, ezért minden áramkört számol, az okosmegszakító nélkülieket is, és visszatáplálás közben nulla alá megy. Ha a napelem okosmegszakítón van, állítsa annak Circuit Type értékét Solar értékre a My Leviton alkalmazásban: ekkor Napelem néven jelenik meg, és nem számít a felügyelt terhelésbe.",
             "load_capacity": "Terhelhetőség (opcionális)",
             "load_capacity_help": "Mekkora terhelést bír ez az elosztótábla, amperben: a főmegszakítója vagy az azt tápláló megszakító névleges árama. Hagyja üresen az integráció beállításaiban megadott terhelhetőség használatához."
         }

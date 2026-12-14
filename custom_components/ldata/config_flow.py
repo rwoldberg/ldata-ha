@@ -23,6 +23,9 @@ from .const import (
     ALLOW_LED_BLINK_DEFAULT,
     ENABLE_DECORA,
     ENABLE_DECORA_DEFAULT,
+    PANEL_LOAD,
+    PANEL_LOAD_DEFAULT,
+    PANEL_LOAD_LABELS,
     SHOW_SIDEBAR_PANEL,
     SHOW_SIDEBAR_PANEL_DEFAULT,
     THREE_PHASE,
@@ -526,6 +529,26 @@ class _SubPanelSection:
     def _value(panel_id: str, position: int) -> str:
         return f"{panel_id}|{position}"
 
+    def offered_for(self, sub_id: str) -> list[selector.SelectOptionDict]:
+        """Return the choices for what feeds a load center, "not fed" first."""
+        return list(self._offered.get(sub_id, []))
+
+    def value_of(self, sub_id: str) -> str:
+        """Return the form's choice for what feeds a load center now."""
+        feed = self.stored.get(sub_id)
+        return self._value(*feed) if feed else NOT_FED
+
+    @staticmethod
+    def options_value(
+        feeds: Mapping[str, tuple[str, int]], sizes: Mapping[str, float]
+    ) -> dict[str, dict[str, Any]]:
+        """Return the feeds as the options keep them."""
+        return {
+            sub_id: {"panel": panel_id, "position": position}
+            | ({"rating": sizes[sub_id]} if sub_id in sizes else {})
+            for sub_id, (panel_id, position) in feeds.items()
+        }
+
     def _choice(
         self, panel_id: str, panel_name: str, position: int, breaker: Mapping[str, Any]
     ) -> selector.SelectOptionDict:
@@ -823,11 +846,7 @@ class OptionsFlow(config_entries.OptionsFlow):
                     # A breaker feeds one load center; the card shows that one.
                     errors["base"] = "sub_panel_same_breaker"
                 else:
-                    user_input[SUB_PANELS] = {
-                        sub_id: {"panel": panel_id, "position": position}
-                        | ({"rating": sizes[sub_id]} if sub_id in sizes else {})
-                        for sub_id, (panel_id, position) in feeds.items()
-                    }
+                    user_input[SUB_PANELS] = sub_panels.options_value(feeds, sizes)
             # The same for the main breakers' section, which is on the form
             # while Leviton reports a load center.
             chosen_mains = user_input.pop(MAIN_BREAKERS, None)
@@ -894,6 +913,21 @@ class OptionsFlow(config_entries.OptionsFlow):
                 SHOW_SIDEBAR_PANEL,
                 default=current_options.get(SHOW_SIDEBAR_PANEL, current_data.get(SHOW_SIDEBAR_PANEL, SHOW_SIDEBAR_PANEL_DEFAULT)),
             ): bool,
+            vol.Optional(
+                PANEL_LOAD,
+                default=current_options.get(PANEL_LOAD, PANEL_LOAD_DEFAULT),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    # The translations (selector.panel_load) name the options;
+                    # these English labels show where a language has none.
+                    options=[
+                        selector.SelectOptionDict(value=value, label=label)
+                        for value, label in PANEL_LOAD_LABELS.items()
+                    ],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                    translation_key=PANEL_LOAD,
+                )
+            ),
         }
         options_schema.update(main_breakers.schema(chosen_mains))
         options_schema.update(sub_panels.schema(chosen_feeds))

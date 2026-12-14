@@ -52,6 +52,7 @@
                     "allow_led_blink": "Permitir identificação",
                     "enable_decora": "Ativar dispositivos Decora Smart Wi-Fi",
                     "show_sidebar_panel": "Mostrar o quadro elétrico na barra lateral",
+                    "panel_load": "A carga do quadro mostra",
                     "gap_handling": "Gestão de lacunas de dados (apenas firmware antigo)",
                     "gap_threshold": "Limiar de lacuna (min)",
                     "energy_tracking_mode": "Modo de registo de energia (painéis LDATA)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "Quando ativado, o HA cria um interruptor por disjuntor para fazer piscar o respetivo LED, para identificação física. Quando desativado, não são criadas entidades de controlo de LED. Independente de «Permitir controlo de disjuntores».",
                     "enable_decora": "Quando ativado, o LDATA também deteta e cria entidades para os interruptores, reguladores de luz, ventoinhas, tomadas e GFCI Decora Smart Wi-Fi da sua conta. Deixe desativado se não tiver nenhum — evita chamadas adicionais à API em cada atualização.",
                     "show_sidebar_panel": "Adiciona à barra lateral do Home Assistant um item que abre uma vista interativa, em página inteira, do seu quadro elétrico. Se tiver mais de uma entrada LDATA, a mesma página mostra os quadros elétricos de todas as entradas que tenham esta opção ativada.",
+                    "panel_load": "A potência da rede usa a sua pinça CT da rede, por isso conta todos os circuitos, mesmo os sem disjuntor inteligente. Deixe na soma dos disjuntores se a energia solar alimentar este quadro através de um disjuntor, porque então a pinça mede o que sobra depois da solar.",
                     "gap_handling": "Solução de recurso para firmware antigo sem contadores de energia por hardware. Define como os sensores de energia diária dos disjuntores tratam as lacunas quando não são recebidos dados. Ignorar: o mais seguro. Extrapolar: assume a última potência conhecida. Média: um meio-termo. Os quadros com firmware 2.0+ usam os contadores de hardware e ignoram esta definição.",
                     "gap_threshold": "Tempo sem dados até ser ativada a gestão de lacunas (1-30 minutos). Aplica-se apenas à solução de recurso potência×tempo em firmware antigo.",
                     "energy_tracking_mode": "Como a energia consumida dos disjuntores é registada nos painéis LDATA. Auto (predefinido): cada painel usa os seus contadores acumulados até os valores mostrarem que são deltas horários (como num DAU), passando então ao registo de deltas horários; o resultado é memorizado. Deltas horários: usar sempre o registo. Contador acumulado: nunca usar o registo. Os painéis WHEM ignoram esta definição.",
@@ -107,6 +109,12 @@
                 "skip": "Ignorar — não acumular energia durante as lacunas",
                 "extrapolate": "Extrapolar — assumir que a última potência conhecida se manteve",
                 "average": "Média — usar a média entre a última potência e a potência na retoma"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "A soma dos disjuntores",
+                "grid": "A potência da rede, dividida em monitorizada e não monitorizada"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Sem comunicação",
                 "normal": "Normal"
             },
+            "settings": {
+                "title": "Definições",
+                "scope": "Guardada com a integração: vale para todos os cartões e para a página da barra lateral, e para todos os quadros desta conta Leviton.",
+                "overridden": "Este cartão tem uma definição própria da carga do quadro, que prevalece aqui.",
+                "failed": "Não foi possível guardar a definição. Tente novamente.",
+                "this_panel": "Este quadro",
+                "type": "Tipo de quadro",
+                "type_main": "Quadro geral (disjuntor geral)",
+                "type_main_hidden": "Quadro geral (ocultar disjuntor geral)",
+                "type_sub": "Quadro parcial (sem disjuntor geral)",
+                "capacity": "Capacidade de carga (A)",
+                "capacity_overridden": "Este cartão tem a sua própria capacidade de carga, que prevalece aqui.",
+                "fed": "Alimentado por",
+                "fed_none": "Não é alimentado por outro quadro",
+                "fed_size": "Tamanho do disjuntor de alimentação (A)",
+                "fed_size_help": "Só é preciso se não for um disjuntor inteligente.",
+                "err_loop": "Isso faria os quadros alimentarem-se uns aos outros em círculo.",
+                "err_same": "Outro quadro já é alimentado por esse disjuntor.",
+                "save": "Guardar",
+                "saved": "Guardado.",
+                "invalid_size": "Introduza um tamanho de 1 a 1200 A.",
+                "restart": "Reinicie o Home Assistant para concluir a instalação desta atualização e volte a carregar a página.",
+                "no_grid": "Não foi encontrada nenhuma pinça CT de rede para este quadro, por isso o painel continua a mostrar o total dos disjuntores. Se uma pinça CT medir o que o alimenta, coloque «Grid» no nome dela.",
+                "capacity_help": "Que carga este quadro suporta, em amperes: a corrente nominal do disjuntor geral ou do disjuntor que o alimenta. Deixe em branco para nenhuma."
+            },
             "meter": {
                 "panel_load": "Carga do quadro",
+                "solar": "Solar",
+                "monitored": "Monitorizado",
+                "unmonitored": "Não monitorizado",
                 "leg_1": "Fase 1",
                 "leg_2": "Fase 2",
                 "frequency": "Frequência",
@@ -299,6 +335,7 @@
                 "operational_state": "Estado operacional",
                 "diagnostics": "Diagnóstico",
                 "breaker_state": "Estado do disjuntor",
+                "first_pole": "Primeiro polo",
                 "second_pole": "Segundo polo",
                 "remote_state": "Estado remoto",
                 "previous_state": "Estado anterior",
@@ -360,6 +397,11 @@
             "appearance_auto": "Seguir o tema",
             "appearance_light": "Intensa",
             "appearance_dark": "Atenuada",
+            "panel_load": "A carga do quadro mostra",
+            "panel_load_auto": "Conforme as opções da integração",
+            "panel_load_monitored": "A soma dos disjuntores",
+            "panel_load_grid": "A potência da rede, dividida em monitorizada e não monitorizada",
+            "panel_load_help": "A potência da rede usa a pinça CT da rede (Grid), por isso conta todos os circuitos, incluindo os sem disjuntor inteligente, e fica abaixo de zero enquanto exporta. Se o solar estiver num disjuntor inteligente, defina o Circuit Type desse disjuntor como Solar na aplicação My Leviton: passa a ser mostrado como Solar e não conta em Monitorizado.",
             "load_capacity": "Capacidade de carga (opcional)",
             "load_capacity_help": "Que carga este quadro suporta, em amperes: a corrente nominal do disjuntor geral ou do disjuntor que o alimenta. Deixe vazio para usar a capacidade definida nas opções da integração."
         }

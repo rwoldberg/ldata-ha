@@ -52,6 +52,7 @@
                     "allow_led_blink": "允許識別斷路器",
                     "enable_decora": "啟用 Decora Smart Wi-Fi 裝置",
                     "show_sidebar_panel": "於側邊欄顯示配電箱",
+                    "panel_load": "配電箱負載顯示",
                     "gap_handling": "資料中斷處理（僅限舊版韌體）",
                     "gap_threshold": "資料中斷臨界值（分鐘）",
                     "energy_tracking_mode": "電能統計模式（LDATA 配電箱）",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "啟用後，HA 會為每個斷路器建立一個開關，用來讓其 LED 閃爍，方便在配電箱中找到該斷路器。停用時，不會建立任何 LED 控制實體。此選項與「允許控制斷路器」互不影響。",
                     "enable_decora": "啟用後，LDATA 也會探索您帳號中的 Decora Smart Wi-Fi 開關、調光器、風扇、插座與 GFCI，並為其建立實體。若您沒有這類裝置，請保持停用，以避免每次更新時產生額外的 API 呼叫。",
                     "show_sidebar_panel": "在 Home Assistant 側邊欄新增一個項目，可開啟配電箱的全頁互動式畫面。若您有多個 LDATA 條目，同一個頁面會顯示所有已開啟此選項之條目的配電箱。",
+                    "panel_load": "電網功率使用您的電網 CT 夾，因此包含所有迴路，也包括沒有智慧斷路器的迴路。如果太陽能經由斷路器接入此配電箱，請保持「斷路器總和」，因為此時 CT 夾量到的是扣除太陽能後剩餘的功率。",
                     "gap_handling": "供沒有硬體電能計數器的舊版韌體使用的備援機制。設定斷路器的每日電能感測器在未收到資料時如何處理中斷期間。略過：最安全。外推：假設維持最後已知的功率。平均：折衷做法。韌體 2.0+ 的配電箱使用硬體計數器，會忽略此設定。",
                     "gap_threshold": "持續多久未收到資料後啟動資料中斷處理（1-30 分鐘）。僅適用於舊版韌體的「功率×時間」備援計算。",
                     "energy_tracking_mode": "LDATA 配電箱上斷路器用電量的統計方式。自動（預設）：每個配電箱先使用其累計計數器，直到數值顯示它們是每小時增量（如 DAU），隨後改用每小時增量記錄；該結果會被保存。每小時增量：一律使用增量記錄。累計計數器：從不使用增量記錄。WHEMS 配電箱會忽略此設定。",
@@ -107,6 +109,12 @@
                 "skip": "略過：資料中斷期間不累計電能",
                 "extrapolate": "外推：假設中斷期間維持最後已知的功率",
                 "average": "平均：取中斷前與恢復後功率的平均值"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "斷路器總和",
+                "grid": "電網功率，分為已監控與未監控"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "通訊中斷",
                 "normal": "正常"
             },
+            "settings": {
+                "title": "設定",
+                "scope": "隨整合儲存：對所有卡片和側邊欄頁面生效，適用於此 Leviton 帳戶的所有配電箱。",
+                "overridden": "此卡片有自己的配電箱負載設定，在這裡以它為準。",
+                "failed": "無法儲存設定。請重試。",
+                "this_panel": "此配電箱",
+                "type": "配電箱類型",
+                "type_main": "總配電箱（總開關）",
+                "type_main_hidden": "總配電箱（隱藏總開關）",
+                "type_sub": "分電箱（沒有總開關）",
+                "capacity": "負載容量（A）",
+                "capacity_overridden": "此卡片有自己的負載容量，在這裡以它為準。",
+                "fed": "供電來源",
+                "fed_none": "不由其他配電箱供電",
+                "fed_size": "供電斷路器的規格（A）",
+                "fed_size_help": "僅當它不是智慧斷路器時才需要填寫。",
+                "err_loop": "這會讓配電箱之間循環互相供電。",
+                "err_same": "已有另一個配電箱由該斷路器供電。",
+                "save": "儲存",
+                "saved": "已儲存。",
+                "invalid_size": "請輸入 1 到 1200 A 之間的規格。",
+                "restart": "請重新啟動 Home Assistant 以完成此更新的安裝，然後重新載入頁面。",
+                "no_grid": "找不到此配電箱的電網 CT 夾，因此面板仍顯示各斷路器的總和。如果某個 CT 比流器量測的是它的進線，請在該比流器的名稱中加入「Grid」。",
+                "capacity_help": "此配電箱能承受的負載（安培）：其總開關的額定電流，或為其供電之斷路器的額定電流。留空表示不設定。"
+            },
             "meter": {
                 "panel_load": "配電箱負載",
+                "solar": "太陽能",
+                "monitored": "已監控",
+                "unmonitored": "未監控",
                 "leg_1": "火線 1",
                 "leg_2": "火線 2",
                 "frequency": "頻率",
@@ -299,6 +335,7 @@
                 "operational_state": "運作狀態",
                 "diagnostics": "診斷",
                 "breaker_state": "斷路器狀態",
+                "first_pole": "第一極",
                 "second_pole": "第二極",
                 "remote_state": "遠端狀態",
                 "previous_state": "先前狀態",
@@ -360,6 +397,11 @@
             "appearance_auto": "跟隨主題",
             "appearance_light": "明亮",
             "appearance_dark": "昏暗",
+            "panel_load": "配電箱負載顯示",
+            "panel_load_auto": "依整合選項",
+            "panel_load_monitored": "斷路器總和",
+            "panel_load_grid": "電網功率，分為已監控與未監控",
+            "panel_load_help": "電網功率取自電網 CT 比流器 (Grid)，因此包含所有迴路，包括沒有智慧斷路器的迴路；向電網送電時會低於零。如果太陽能接在智慧斷路器上，請在 My Leviton 應用程式中將該斷路器的 Circuit Type 設為 Solar：它會單獨顯示為太陽能，且不計入已監測負載。",
             "load_capacity": "負載容量（選填）",
             "load_capacity_help": "此配電箱能承受的負載（安培）：其總開關的額定電流，或為其供電之斷路器的額定電流。保留空白即可使用整合選項中設定的負載容量。"
         }

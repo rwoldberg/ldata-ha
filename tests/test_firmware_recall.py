@@ -168,12 +168,38 @@ def _entity(**over) -> LDATAPanelFirmwareUpdateEntity:
     )
 
 
-def test_recalled_firmware_is_an_attribute_and_in_the_release_summary():
+def test_a_staged_update_is_not_offered_while_the_cloud_firmware_is_recalled():
     entity = _entity()
-    assert entity.latest_version == "2.2.1"  # still offered
+    assert entity.latest_version == "1.7.6"
+    assert entity.state == "off"
+    assert entity.extra_state_attributes["staged_firmware"] == "2.2.1"
     assert entity.extra_state_attributes["cloud_firmware"] == "2.2.2"
     assert entity.extra_state_attributes["cloud_firmware_recalled"] is True
-    assert "recalled" in entity.release_summary and "2.2.2" in entity.release_summary
+    for part in ("2.2.1", "2.2.2", "recalled", "not offered"):
+        assert part in entity.release_summary
+    assert len(entity.release_summary) <= 255  # Home Assistant cuts it there.
+
+
+@pytest.mark.parametrize("key", ["ota_status", "ota_status_ble"])
+@pytest.mark.parametrize("status", [3, 5, 6])
+def test_a_recalled_update_the_hub_is_busy_with_is_still_shown(key, status):
+    entity = _entity(**{key: status})
+    assert entity.latest_version == "2.2.1"
+    assert entity.state == "on"
+    assert entity.in_progress is True
+    assert "recalled" in entity.release_summary and "not offered" not in entity.release_summary
+
+
+@pytest.mark.parametrize("status", [0, 1, 2, 4])
+def test_a_recalled_update_the_hub_is_not_busy_with_is_hidden(status):
+    assert _entity(ota_status=status).latest_version == "1.7.6"
+
+
+@pytest.mark.parametrize("recalled", [False, None])
+def test_the_staged_update_is_offered_when_not_known_to_be_recalled(recalled):
+    entity = _entity(cloud_firmware_recalled=recalled)
+    assert entity.latest_version == "2.2.1"
+    assert entity.state == "on"
 
 
 def test_not_recalled_says_nothing_but_keeps_the_attribute():
@@ -190,3 +216,51 @@ def test_unread_record_adds_no_attributes():
     entity = _entity(cloud_firmware=None, cloud_firmware_recalled=None)
     assert "cloud_firmware_recalled" not in entity.extra_state_attributes
     assert entity.release_summary is None
+
+
+# ── setup and full refreshes ────────────────────────────────────────────
+
+def _parsed():
+    return [{"id": PANEL, "panel_type": "WHEMS", "model": "LWHEM"}]
+
+
+def test_freshly_parsed_panels_get_the_record_and_keep_it(monkeypatch):
+    service = _service(monkeypatch, firmware=RECORD)
+    first, again = _parsed(), _parsed()
+    service._add_firmware_recall(first)
+    service._add_firmware_recall(again)
+    assert first[0]["cloud_firmware_recalled"] is True
+    assert again[0]["cloud_firmware_recalled"] is True
+    assert len(service.firmware_calls) == 1
+
+
+def test_a_refused_read_does_not_fail_the_refresh(monkeypatch):
+    service = _service(monkeypatch, firmware=RECORD, status=401)
+    panels = _parsed()
+    service._add_firmware_recall(panels)
+    assert "cloud_firmware_recalled" not in panels[0]
+
+
+def test_status_publishes_panels_with_the_record(monkeypatch):
+    service = _service(monkeypatch, firmware=RECORD)
+    service.account_id = "account"
+    monkeypatch.setattr(service, "refresh_auth", lambda: True)
+    monkeypatch.setattr(service, "get_ldata_panels", lambda toggle: [])
+    monkeypatch.setattr(
+        service, "get_iotWhemsPanels",
+        lambda toggle: [{"id": PANEL, "name": "Main", "model": "LWHEM", "version": "1.7.6", "downloaded": "2.2.1"}],
+    )
+    panel = service.status(False)["panels"][0]
+    assert panel["available_firmware"] == "2.2.1"
+    assert panel["cloud_firmware_recalled"] is True
+
+
+def test_a_record_the_cloud_no_longer_lists_clears_the_flag(monkeypatch):
+    service = _service(monkeypatch, firmware=RECORD)
+    _poll(service)
+    service._firmware_recall_due[PANEL] = 0.0
+    service.session.get.side_effect = lambda url, **kw: (
+        _response([]) if url.endswith("getFirmware") else _response([{"id": PANEL, "connected": True}])
+    )
+    _poll(service)
+    assert service.status_data["panels"][0]["cloud_firmware_recalled"] is None

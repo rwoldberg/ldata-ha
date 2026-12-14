@@ -52,6 +52,7 @@
                     "allow_led_blink": "Tillåt identifiering",
                     "enable_decora": "Aktivera Decora Smart Wi-Fi-enheter",
                     "show_sidebar_panel": "Visa elcentralen i sidofältet",
+                    "panel_load": "Total belastning visar",
                     "gap_handling": "Hantering av dataluckor (endast äldre firmware)",
                     "gap_threshold": "Tröskel för dataluckor (minuter)",
                     "energy_tracking_mode": "Läge för energispårning (LDATA-paneler)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "När detta är aktiverat skapar HA en brytarentitet per dvärgbrytare som får dess LED att blinka, så att du kan hitta den i elcentralen. När det är inaktiverat skapas inga entiteter för LED-styrning. Oberoende av ”Tillåt styrning av dvärgbrytare”.",
                     "enable_decora": "När detta är aktiverat upptäcker LDATA även Decora Smart Wi-Fi-strömbrytare, dimrar, fläktar, eluttag och GFCI-jordfelsbrytare på ditt konto och skapar entiteter för dem. Låt det vara inaktiverat om du inte har några – då undviks extra API-anrop vid varje uppdatering.",
                     "show_sidebar_panel": "Lägger till ett objekt i Home Assistants sidofält som öppnar en interaktiv helsidesvy av din elcentral. Om du har mer än en LDATA-post visar samma sida elcentralerna för alla poster där detta är aktiverat.",
+                    "panel_load": "Näteffekt använder din CT-klämma för nätet och räknar därför med alla kretsar, även de utan smart dvärgbrytare. Låt den stå på summan av dvärgbrytarna om solcellerna matar den här centralen genom en dvärgbrytare, eftersom klämman då mäter det som blir över efter solcellerna.",
                     "gap_handling": "Reservlösning för äldre firmware utan energiräknare i hårdvaran. Anger hur dvärgbrytarnas dagliga energisensorer hanterar luckor när ingen data tas emot. Hoppa över: säkrast. Extrapolera: anta senast kända effekt. Medelvärde: en kompromiss. Elcentraler med firmware 2.0+ använder hårdvaruräknare och ignorerar den här inställningen.",
                     "gap_threshold": "Tid utan data innan hanteringen av dataluckor aktiveras (1-30 minuter). Gäller endast reservberäkningen effekt×tid på äldre firmware.",
                     "energy_tracking_mode": "Hur säkringarnas energiförbrukning spåras på LDATA-paneler. Auto (standard): varje panel använder sina totalräknare tills värdena visar att de är timskillnader (som på en DAU) och byter sedan till registret över timskillnader; resultatet sparas. Timskillnader: använd alltid registret. Totalräknare: använd aldrig registret. WHEMS-paneler ignorerar den här inställningen.",
@@ -107,6 +109,12 @@
                 "skip": "Hoppa över – räkna inte in energi under dataluckor",
                 "extrapolate": "Extrapolera – anta att den senast kända effekten fortsatte",
                 "average": "Medelvärde – använd medelvärdet av effekten före och efter luckan"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "Summan av dvärgbrytarna",
+                "grid": "Näteffekt, delad i övervakad och oövervakad"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Kommunicerar inte",
                 "normal": "Normal"
             },
+            "settings": {
+                "title": "Inställningar",
+                "scope": "Sparas i integrationen: gäller för alla kort och för sidopanelens sida, för alla centraler i det här Leviton-kontot.",
+                "overridden": "Det här kortet har en egen inställning för total belastning, som gäller här.",
+                "failed": "Det gick inte att spara inställningen. Försök igen.",
+                "this_panel": "Den här elcentralen",
+                "type": "Typ av elcentral",
+                "type_main": "Huvudcentral (huvudbrytare)",
+                "type_main_hidden": "Huvudcentral (dölj huvudbrytare)",
+                "type_sub": "Undercentral (ingen huvudbrytare)",
+                "capacity": "Belastningskapacitet (A)",
+                "capacity_overridden": "Det här kortet har en egen belastningskapacitet, som gäller här.",
+                "fed": "Matas från",
+                "fed_none": "Matas inte från en annan elcentral",
+                "fed_size": "Storlek på den matande brytaren (A)",
+                "fed_size_help": "Behövs bara om den inte är en smart brytare.",
+                "err_loop": "Då skulle elcentraler mata varandra i en ring.",
+                "err_same": "En annan elcentral matas redan från den brytaren.",
+                "save": "Spara",
+                "saved": "Sparat.",
+                "invalid_size": "Ange en storlek från 1 till 1200 A.",
+                "restart": "Starta om Home Assistant för att slutföra installationen av uppdateringen och ladda sedan om sidan.",
+                "no_grid": "Ingen Grid CT-klämma hittades för den här elcentralen, så panelen visar fortfarande summan av brytarna. Om en CT-tång mäter det som matar centralen, skriv ”Grid” i tångens namn.",
+                "capacity_help": "Hur mycket den här elcentralen klarar, i ampere: märkströmmen för dess huvudbrytare eller för brytaren som matar den. Lämna tomt för ingen."
+            },
             "meter": {
                 "panel_load": "Total belastning",
+                "solar": "Sol",
+                "monitored": "Övervakat",
+                "unmonitored": "Övervakas inte",
                 "leg_1": "Fas 1",
                 "leg_2": "Fas 2",
                 "frequency": "Frekvens",
@@ -299,6 +335,7 @@
                 "operational_state": "Drifttillstånd",
                 "diagnostics": "Diagnostik",
                 "breaker_state": "Dvärgbrytarens tillstånd",
+                "first_pole": "Första polen",
                 "second_pole": "Andra polen",
                 "remote_state": "Fjärrtillstånd",
                 "previous_state": "Föregående tillstånd",
@@ -360,6 +397,11 @@
             "appearance_auto": "Följ temat",
             "appearance_light": "Ljus",
             "appearance_dark": "Dämpad",
+            "panel_load": "Total belastning visar",
+            "panel_load_auto": "Som inställt i integrationen",
+            "panel_load_monitored": "Summan av dvärgbrytarna",
+            "panel_load_grid": "Näteffekt, delad i övervakad och oövervakad",
+            "panel_load_help": "Näteffekt använder din Grid CT-tång, så den räknar alla kretsar, även de utan smart säkring, och går under noll när du matar ut på nätet. Har du solceller på en smart säkring, ställ in säkringens Circuit Type på Solar i appen My Leviton: då visas den som Sol och räknas inte in i Övervakat.",
             "load_capacity": "Belastningskapacitet (valfritt)",
             "load_capacity_help": "Hur mycket den här elcentralen klarar, i ampere: märkströmmen för dess huvudbrytare eller för brytaren som matar den. Lämna tomt för att använda kapaciteten från integrationens alternativ."
         }

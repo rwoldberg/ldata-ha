@@ -52,6 +52,7 @@
                     "allow_led_blink": "Identifizieren erlauben",
                     "enable_decora": "Decora Smart Wi-Fi-Geräte einbinden",
                     "show_sidebar_panel": "Sicherungskasten in der Seitenleiste anzeigen",
+                    "panel_load": "Gesamtlast zeigt",
                     "gap_handling": "Umgang mit Datenlücken (nur ältere Firmware)",
                     "gap_threshold": "Schwellenwert für Datenlücken (Minuten)",
                     "energy_tracking_mode": "Energieerfassungsmodus (LDATA-Panels)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "Wenn aktiviert, erstellt HA pro Sicherung einen Schalter, der ihre LED blinken lässt, damit du sie im Sicherungskasten findest. Wenn deaktiviert, werden keine Entitäten zur LED-Steuerung erstellt. Unabhängig von „Steuerung der Sicherungen erlauben“.",
                     "enable_decora": "Wenn aktiviert, erkennt LDATA auch Schalter, Dimmer, Ventilatoren, Steckdosen und GFCIs der Reihe Decora Smart Wi-Fi in deinem Konto und erstellt Entitäten dafür. Lass die Option deaktiviert, wenn du keine solchen Geräte hast – das vermeidet zusätzliche API-Aufrufe bei jeder Aktualisierung.",
                     "show_sidebar_panel": "Fügt der Seitenleiste von Home Assistant einen Menüpunkt hinzu, der eine seitenfüllende, interaktive Ansicht deines Sicherungskastens öffnet. Wenn du mehr als einen LDATA-Eintrag hast, zeigt dieselbe Seite die Sicherungskästen aller Einträge, bei denen diese Option aktiviert ist.",
+                    "panel_load": "Die Netzleistung kommt von Ihrer Netz-CT-Klemme und zählt daher jeden Stromkreis mit, auch die ohne smarte Sicherung. Lassen Sie es bei der Summe der Sicherungen, wenn die Solaranlage diesen Sicherungskasten über eine Sicherung speist, denn dann misst die Klemme nur, was nach der Solaranlage übrig bleibt.",
                     "gap_handling": "Ausweichlösung für ältere Firmware ohne Hardware-Energiezähler. Legt fest, wie die Tages-Energiesensoren der Sicherungen mit Lücken umgehen, in denen keine Daten empfangen werden. Überspringen: am sichersten. Extrapolieren: letzte bekannte Leistung annehmen. Durchschnitt: Kompromiss. Sicherungskästen mit Firmware 2.0+ nutzen Hardware-Zähler und ignorieren diese Einstellung.",
                     "gap_threshold": "Zeit ohne Daten, nach der der Umgang mit Datenlücken greift (1-30 Minuten). Gilt nur für die Ausweichberechnung Leistung×Zeit bei älterer Firmware.",
                     "energy_tracking_mode": "Wie die verbrauchte Energie der Sicherungen auf LDATA-Panels erfasst wird. Automatisch (Standard): Jedes Panel nutzt seine Gesamtzähler, bis seine Werte zeigen, dass es stündliche Differenzen sind (wie bei einer DAU), und wechselt dann zum Register der stündlichen Differenzen; das Ergebnis wird gespeichert. Stündliche Differenzen: immer das Register verwenden. Gesamtzähler: das Register nie verwenden. WHEMS-Panels ignorieren diese Einstellung.",
@@ -107,6 +109,12 @@
                 "skip": "Überspringen – Während Datenlücken keine Energie aufsummieren",
                 "extrapolate": "Extrapolieren – Annehmen, dass die letzte bekannte Leistung weiter anlag",
                 "average": "Durchschnitt – Mittelwert aus der letzten Leistung und der Leistung nach der Lücke verwenden"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "Summe der Sicherungen",
+                "grid": "Netzleistung, aufgeteilt in überwacht und nicht überwacht"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Keine Kommunikation",
                 "normal": "Normal"
             },
+            "settings": {
+                "title": "Einstellungen",
+                "scope": "Wird in der Integration gespeichert: gilt für jede Karte und die Seitenleistenseite, für alle Sicherungskästen dieses Leviton-Kontos.",
+                "overridden": "Diese Karte hat eine eigene Einstellung für die Gesamtlast, die hier Vorrang hat.",
+                "failed": "Die Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+                "this_panel": "Dieser Sicherungskasten",
+                "type": "Typ des Sicherungskastens",
+                "type_main": "Hauptverteilung (Hauptsicherung)",
+                "type_main_hidden": "Hauptverteilung (Hauptsicherung ausblenden)",
+                "type_sub": "Unterverteilung (keine Hauptsicherung)",
+                "capacity": "Belastbarkeit (A)",
+                "capacity_overridden": "Diese Karte hat eine eigene Belastbarkeit, die hier Vorrang hat.",
+                "fed": "Versorgt von",
+                "fed_none": "Nicht von einem anderen Sicherungskasten versorgt",
+                "fed_size": "Größe der speisenden Sicherung (A)",
+                "fed_size_help": "Nur nötig, wenn das keine smarte Sicherung ist.",
+                "err_loop": "Damit würden sich Sicherungskästen im Kreis gegenseitig versorgen.",
+                "err_same": "Von dieser Sicherung wird bereits ein anderer Sicherungskasten versorgt.",
+                "save": "Speichern",
+                "saved": "Gespeichert.",
+                "invalid_size": "Geben Sie eine Größe von 1 bis 1200 A ein.",
+                "restart": "Starten Sie Home Assistant neu, um die Aktualisierung abzuschließen, und laden Sie dann die Seite neu.",
+                "no_grid": "Für diesen Sicherungskasten wurde keine Grid-CT-Klemme gefunden, daher zeigt die Karte weiter die Summe der Sicherungen. Misst ein CT seine Zuleitung, nehmen Sie „Grid“ in dessen Namen auf.",
+                "capacity_help": "Wie viel dieser Sicherungskasten tragen kann, in Ampere: der Nennstrom seiner Hauptsicherung oder der Sicherung, die ihn versorgt. Leer lassen für keine."
+            },
             "meter": {
                 "panel_load": "Gesamtlast",
+                "solar": "Solar",
+                "monitored": "Überwacht",
+                "unmonitored": "Nicht überwacht",
                 "leg_1": "Phase 1",
                 "leg_2": "Phase 2",
                 "frequency": "Frequenz",
@@ -299,6 +335,7 @@
                 "operational_state": "Betriebszustand",
                 "diagnostics": "Diagnose",
                 "breaker_state": "Zustand der Sicherung",
+                "first_pole": "Erster Pol",
                 "second_pole": "Zweiter Pol",
                 "remote_state": "Zustand der Fernsteuerung",
                 "previous_state": "Vorheriger Zustand",
@@ -360,6 +397,11 @@
             "appearance_auto": "Dem Design folgen",
             "appearance_light": "Hell",
             "appearance_dark": "Gedimmt",
+            "panel_load": "Gesamtlast zeigt",
+            "panel_load_auto": "Wie in den Optionen der Integration",
+            "panel_load_monitored": "Summe der Sicherungen",
+            "panel_load_grid": "Netzleistung, aufgeteilt in überwacht und nicht überwacht",
+            "panel_load_help": "Netzleistung nutzt Ihren Netz-CT (Grid) und erfasst damit jeden Stromkreis, auch ohne intelligenten Schutzschalter; beim Einspeisen geht sie unter null. Liegt Solar auf einem intelligenten Schutzschalter, stellen Sie dessen Circuit Type in der App My Leviton auf Solar: Er wird dann als Solar angezeigt und nicht zu Überwacht gezählt.",
             "load_capacity": "Belastbarkeit (optional)",
             "load_capacity_help": "Wie viel dieser Sicherungskasten tragen kann, in Ampere: der Nennstrom seiner Hauptsicherung oder der Sicherung, die ihn versorgt. Leer lassen, um die Belastbarkeit aus den Optionen der Integration zu verwenden."
         }

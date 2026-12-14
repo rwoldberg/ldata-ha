@@ -52,6 +52,7 @@
                     "allow_led_blink": "Permite identificarea",
                     "enable_decora": "Activează dispozitivele Decora Smart Wi-Fi",
                     "show_sidebar_panel": "Afișează tabloul electric în bara laterală",
+                    "panel_load": "Sarcina tabloului arată",
                     "gap_handling": "Tratarea golurilor de date (doar firmware mai vechi)",
                     "gap_threshold": "Prag pentru goluri de date (min)",
                     "energy_tracking_mode": "Mod de urmărire a energiei (panouri LDATA)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "Când este activată, HA creează câte un comutator pentru fiecare disjunctor, care îi face LED-ul să clipească pentru identificare fizică. Când este dezactivată, nu se creează entități de control al LED-ului. Independentă de „Permite controlul disjunctoarelor”.",
                     "enable_decora": "Când este activată, LDATA descoperă și creează entități și pentru întrerupătoarele, variatoarele de lumină, ventilatoarele, prizele și dispozitivele GFCI Decora Smart Wi-Fi din contul tău. Las-o dezactivată dacă nu ai astfel de dispozitive — se evită apeluri API suplimentare la fiecare actualizare.",
                     "show_sidebar_panel": "Adaugă în bara laterală din Home Assistant un element care deschide o vizualizare interactivă, pe toată pagina, a tabloului tău electric. Dacă ai mai multe intrări LDATA, aceeași pagină afișează tablourile electrice ale tuturor intrărilor care au această opțiune activată.",
+                    "panel_load": "Puterea din rețea folosește clema CT de rețea, deci numără toate circuitele, inclusiv cele fără disjunctor inteligent. Lăsați suma disjunctoarelor dacă energia solară alimentează acest tablou printr-un disjunctor, deoarece atunci clema măsoară ce rămâne după energia solară.",
                     "gap_handling": "Soluție de rezervă pentru firmware mai vechi, fără contoare de energie hardware. Stabilește cum tratează senzorii de energie zilnică ai disjunctoarelor golurile în care nu se primesc date. Omite: cel mai sigur. Extrapolează: presupune ultima putere cunoscută. Medie: compromis. Tablourile cu firmware 2.0+ folosesc contoarele hardware și ignoră această setare.",
                     "gap_threshold": "Timpul fără date după care se activează tratarea golurilor (1-30 de minute). Se aplică doar soluției de rezervă putere×timp, pe firmware mai vechi.",
                     "energy_tracking_mode": "Cum este urmărită energia consumată de siguranțe pe panourile LDATA. Automat (implicit): fiecare panou își folosește contoarele cumulative până când valorile arată că sunt diferențe orare (ca la un DAU), apoi trece la registrul diferențelor orare; rezultatul este reținut. Diferențe orare: folosește întotdeauna registrul. Contor cumulativ: nu folosi niciodată registrul. Panourile WHEMS ignoră această setare.",
@@ -107,6 +109,12 @@
                 "skip": "Omite — nu se acumulează energie în timpul golurilor de date",
                 "extrapolate": "Extrapolează — se presupune că ultima putere cunoscută s-a menținut",
                 "average": "Medie — se folosește media dintre ultima putere și cea de la reluare"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "Suma disjunctoarelor",
+                "grid": "Puterea din rețea, împărțită în monitorizată și nemonitorizată"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Nu comunică",
                 "normal": "Normal"
             },
+            "settings": {
+                "title": "Setări",
+                "scope": "Se salvează în integrare: se aplică fiecărui card și paginii din bara laterală, pentru toate tablourile acestui cont Leviton.",
+                "overridden": "Acest card are propria setare pentru sarcina tabloului, care are prioritate aici.",
+                "failed": "Setarea nu a putut fi salvată. Încercați din nou.",
+                "this_panel": "Acest tablou",
+                "type": "Tipul tabloului",
+                "type_main": "Tablou general (disjunctor general)",
+                "type_main_hidden": "Tablou general (ascunde disjunctorul general)",
+                "type_sub": "Tablou secundar (fără disjunctor general)",
+                "capacity": "Capacitate de încărcare (A)",
+                "capacity_overridden": "Acest card are propria capacitate de încărcare, care are prioritate aici.",
+                "fed": "Alimentat din",
+                "fed_none": "Nu este alimentat din alt tablou",
+                "fed_size": "Mărimea disjunctorului de alimentare (A)",
+                "fed_size_help": "Necesar doar dacă nu este un disjunctor inteligent.",
+                "err_loop": "Asta ar face ca tablourile să se alimenteze reciproc în cerc.",
+                "err_same": "Alt tablou este deja alimentat din acel disjunctor.",
+                "save": "Salvează",
+                "saved": "Salvat.",
+                "invalid_size": "Introduceți o mărime între 1 și 1200 A.",
+                "restart": "Reporniți Home Assistant pentru a termina instalarea acestei actualizări, apoi reîncărcați pagina.",
+                "no_grid": "Pentru acest tablou nu a fost găsită nicio clemă CT de rețea, așa că panoul continuă să afișeze totalul disjunctoarelor. Dacă un clește CT măsoară ceea ce îl alimentează, puneți „Grid” în numele lui.",
+                "capacity_help": "Ce sarcină suportă acest tablou, în amperi: curentul nominal al disjunctorului său general sau al disjunctorului care îl alimentează. Lăsați gol pentru niciuna."
+            },
             "meter": {
                 "panel_load": "Sarcină tablou",
+                "solar": "Solar",
+                "monitored": "Monitorizat",
+                "unmonitored": "Nemonitorizat",
                 "leg_1": "Faza 1",
                 "leg_2": "Faza 2",
                 "frequency": "Frecvență",
@@ -299,6 +335,7 @@
                 "operational_state": "Stare de funcționare",
                 "diagnostics": "Diagnostic",
                 "breaker_state": "Starea disjunctorului",
+                "first_pole": "Primul pol",
                 "second_pole": "Al doilea pol",
                 "remote_state": "Stare comandă la distanță",
                 "previous_state": "Stare anterioară",
@@ -360,6 +397,11 @@
             "appearance_auto": "Urmează tema",
             "appearance_light": "Puternică",
             "appearance_dark": "Redusă",
+            "panel_load": "Sarcina tabloului arată",
+            "panel_load_auto": "Conform opțiunilor integrării",
+            "panel_load_monitored": "Suma disjunctoarelor",
+            "panel_load_grid": "Puterea din rețea, împărțită în monitorizată și nemonitorizată",
+            "panel_load_help": "Puterea din rețea folosește cleștele CT de rețea (Grid), deci numără toate circuitele, inclusiv cele fără întrerupător inteligent, și scade sub zero cât timp exportați. Dacă solarul este pe un întrerupător inteligent, setați Circuit Type al acestuia la Solar în aplicația My Leviton: va fi afișat ca Solar și nu va fi numărat la Monitorizat.",
             "load_capacity": "Capacitate de încărcare (opțional)",
             "load_capacity_help": "Ce sarcină suportă acest tablou, în amperi: curentul nominal al disjunctorului său general sau al disjunctorului care îl alimentează. Lasă necompletat pentru a folosi capacitatea setată în opțiunile integrării."
         }

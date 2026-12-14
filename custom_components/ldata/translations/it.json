@@ -52,6 +52,7 @@
                     "allow_led_blink": "Consenti l'identificazione",
                     "enable_decora": "Abilita i dispositivi Decora Smart Wi-Fi",
                     "show_sidebar_panel": "Mostra il quadro elettrico nella barra laterale",
+                    "panel_load": "Il carico totale mostra",
                     "gap_handling": "Gestione delle lacune nei dati (solo firmware meno recenti)",
                     "gap_threshold": "Soglia delle lacune (min)",
                     "energy_tracking_mode": "Modalità di monitoraggio dell'energia (pannelli LDATA)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "Se abilitata, HA crea per ogni interruttore del quadro un'entità interruttore (switch) che ne fa lampeggiare il LED per individuarlo fisicamente. Se disabilitata, non viene creata alcuna entità di comando del LED. Indipendente da \"Consenti il comando degli interruttori\".",
                     "enable_decora": "Se abilitata, LDATA rileva anche interruttori da parete, dimmer, ventilatori, prese e GFCI Decora Smart Wi-Fi presenti nel tuo account e ne crea le entità. Lasciala disabilitata se non ne hai: eviterai chiamate API aggiuntive a ogni aggiornamento.",
                     "show_sidebar_panel": "Aggiunge alla barra laterale di Home Assistant un elemento che apre una vista interattiva a tutta pagina del tuo quadro elettrico. Se hai più di una voce LDATA, la stessa pagina mostra i quadri elettrici di tutte le voci in cui questa opzione è attiva.",
+                    "panel_load": "La potenza di rete usa la tua pinza CT di rete, quindi conta ogni circuito, anche quelli senza interruttore smart. Lascia la somma degli interruttori se il fotovoltaico alimenta questo quadro tramite un interruttore, perché allora la pinza misura ciò che resta dopo il fotovoltaico.",
                     "gap_handling": "Soluzione di ripiego per i firmware meno recenti privi di contatori di energia hardware. Stabilisce come i sensori di energia giornaliera degli interruttori gestiscono i periodi in cui non arrivano dati. Salta: l'opzione più sicura. Estrapola: presume l'ultima potenza nota. Media: compromesso. I quadri con firmware 2.0+ usano i contatori hardware e ignorano questa impostazione.",
                     "gap_threshold": "Tempo senza dati prima che si attivi la gestione delle lacune (1-30 minuti). Si applica solo al calcolo di ripiego potenza×tempo sui firmware meno recenti.",
                     "energy_tracking_mode": "Come viene monitorata l'energia consumata dagli interruttori sui pannelli LDATA. Automatica (predefinita): ogni pannello usa i propri contatori cumulativi finché i suoi valori non mostrano che sono incrementi orari (come su un DAU), poi passa al registro degli incrementi orari; il risultato viene memorizzato. Incrementi orari: usa sempre il registro. Contatore cumulativo: non usare mai il registro. I pannelli WHEMS ignorano questa impostazione.",
@@ -107,6 +109,12 @@
                 "skip": "Salta — Non accumulare energia durante le lacune",
                 "extrapolate": "Estrapola — Presumi che l'ultima potenza nota sia rimasta invariata",
                 "average": "Media — Usa la media tra l'ultima potenza nota e quella alla ripresa"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "Somma degli interruttori",
+                "grid": "Potenza di rete, divisa in monitorata e non monitorata"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Non comunica",
                 "normal": "Normale"
             },
+            "settings": {
+                "title": "Impostazioni",
+                "scope": "Salvata con l'integrazione: vale per ogni scheda e per la pagina della barra laterale, e per tutti i quadri di questo account Leviton.",
+                "overridden": "Questa scheda ha una propria impostazione del carico totale, che qui prevale.",
+                "failed": "Impossibile salvare l'impostazione. Riprova.",
+                "this_panel": "Questo quadro",
+                "type": "Tipo di quadro",
+                "type_main": "Quadro generale (interruttore generale)",
+                "type_main_hidden": "Quadro generale (nascondi interruttore generale)",
+                "type_sub": "Sottoquadro (senza interruttore generale)",
+                "capacity": "Capacità di carico (A)",
+                "capacity_overridden": "Questa scheda ha una propria capacità di carico, che qui prevale.",
+                "fed": "Alimentato da",
+                "fed_none": "Non alimentato da un altro quadro",
+                "fed_size": "Taglia dell'interruttore di alimentazione (A)",
+                "fed_size_help": "Serve solo se non è un interruttore smart.",
+                "err_loop": "Così i quadri si alimenterebbero a vicenda in cerchio.",
+                "err_same": "Un altro quadro è già alimentato da quell'interruttore.",
+                "save": "Salva",
+                "saved": "Salvato.",
+                "invalid_size": "Inserisci una taglia da 1 a 1200 A.",
+                "restart": "Riavvia Home Assistant per completare l'installazione di questo aggiornamento, poi ricarica la pagina.",
+                "no_grid": "Per questo quadro non è stata trovata alcuna pinza CT di rete, quindi il pannello continua a mostrare il totale degli interruttori. Se una pinza CT misura ciò che lo alimenta, inserisci «Grid» nel suo nome.",
+                "capacity_help": "Quanto carico può sopportare questo quadro, in ampere: la corrente nominale del suo interruttore generale o dell'interruttore che lo alimenta. Lascia vuoto per non indicarne nessuna."
+            },
             "meter": {
                 "panel_load": "Carico totale",
+                "solar": "Solare",
+                "monitored": "Monitorato",
+                "unmonitored": "Non monitorato",
                 "leg_1": "Fase 1",
                 "leg_2": "Fase 2",
                 "frequency": "Frequenza",
@@ -299,6 +335,7 @@
                 "operational_state": "Stato operativo",
                 "diagnostics": "Diagnostica",
                 "breaker_state": "Stato dell'interruttore",
+                "first_pole": "Primo polo",
                 "second_pole": "Secondo polo",
                 "remote_state": "Stato remoto",
                 "previous_state": "Stato precedente",
@@ -360,6 +397,11 @@
             "appearance_auto": "Segui il tema",
             "appearance_light": "Luminosa",
             "appearance_dark": "Soffusa",
+            "panel_load": "Il carico totale mostra",
+            "panel_load_auto": "Come nelle opzioni dell'integrazione",
+            "panel_load_monitored": "Somma degli interruttori",
+            "panel_load_grid": "Potenza di rete, divisa in monitorata e non monitorata",
+            "panel_load_help": "La potenza di rete usa la pinza CT di rete (Grid), quindi conta tutti i circuiti, anche quelli senza interruttore intelligente, e va sotto zero mentre immetti in rete. Se il solare è su un interruttore intelligente, imposta il suo Circuit Type su Solar nell'app My Leviton: viene mostrato come Solare e non è contato in Monitorato.",
             "load_capacity": "Capacità di carico (facoltativa)",
             "load_capacity_help": "Quanto carico può sopportare questo quadro, in ampere: la corrente nominale del suo interruttore generale o dell'interruttore che lo alimenta. Lascia vuoto per usare la capacità impostata nelle opzioni dell'integrazione."
         }

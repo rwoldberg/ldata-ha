@@ -28,6 +28,12 @@ from homeassistant.helpers.storage import Store
 from .card import CARD_URL, FRONTEND_URL_PATH, PANEL_CARD_FILENAME, async_serve_card
 from .const import DECORA_ROOM_SUBENTRY_TYPE, DOMAIN, LOGGER_NAME, MANUFACTURER, PANEL_SUBENTRY_TYPE
 from .coordinator import ENERGY_STORE_VERSION, LDATAUpdateCoordinator, energy_store_key
+from .display_options import (
+    async_options_changed,
+    async_register_websocket,
+    live_values,
+    without_display,
+)
 from .ldata_base_entity import subentry_ids_by_unique_id
 from .sidebar import async_follow_entries, async_update_sidebar_panel
 from .ldata_service import (
@@ -1336,6 +1342,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     # then too.
     await async_serve_card(hass)
     await async_update_sidebar_panel(hass)
+    async_register_websocket(hass)
 
     async def _on_core_config_update(event: Event) -> None:
         # The sidebar title is in the server's language.
@@ -1512,11 +1519,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # reload only when the options differ from the ones this setup runs with,
     # taken after platform setup, which may record import-sensor
     # classifications in the options itself.
-    setup_options = dict(entry.options)
+    # The live options (what the panel card shows, and how load centers are
+    # fed, see display_options.py) are the exception: they only change what the
+    # entities publish.
+    seen = {"reload": without_display(entry.options), "display": live_values(entry.options)}
 
     async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-        if entry.options != setup_options:
-            await options_update_listener(hass, entry)
+        await async_options_changed(
+            hass, entry, coordinator, seen, options_update_listener, async_update_sidebar_panel
+        )
 
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
 

@@ -139,12 +139,31 @@ show_alarms: true          # optional, flag over-current/over-voltage/under-volt
 toggle: true               # optional, let each breaker's rocker switch it (needs Allow Breaker Control)
 confirm: true              # optional, ask before switching a breaker
 show_panel_info: true      # optional, the panel's own readings above the door
+panel_load: auto           # optional, what the header's big number shows: auto (as set in the integration's options, the default), monitored (what the breakers add up to) or grid (see Panel load, below)
 appearance: auto           # optional, auto (follow theme), light, or dark (dimmed lighting)
 # load_capacity: 200       # optional, what this load center can carry, in amps: the header shows how much of it is in use, and a main panel's main breaker is drawn with it as its rating (Leviton doesn't report it); overrides the capacity set under Panel type and load capacity in the integration's options. The first test builds called it main_breaker, which still works
 # rotate_180: true         # optional override — only set this if auto-detected orientation is wrong
 ```
 
 If you have multiple panels, add one card per panel, each with its own `device_id`.
+
+#### Panel load: what the breakers add up to, or the grid
+
+By default the header's **Panel load** is the sum of the smart breakers' readings. A breaker that isn't a smart one, which the card labels *Unmonitored*, adds nothing to it, and neither does a sub-panel behind one, so with such breakers the number is lower than what the panel really draws.
+
+If you have a Grid CT clamp, you can make **Panel load** the clamp's reading, which counts every circuit. It goes below zero while you export. The clamp's own cell makes way for two others: **Monitored**, the breakers' sum, and **Unmonitored**, the rest (the grid reading less the monitored load, never below 0 W). The small amps reading beside the big number is left out, because it is the legs' own current. Other clamps, such as Solar, keep their cells, and a panel without a Grid clamp keeps showing the breakers' sum.
+
+**Which clamp is used.** The one Leviton types as the grid. Without one, a clamp with **Grid** in its name. Without that, the load center's one clamp typed as a sub-panel, which is how an LWHEM in a sub-panel reports the clamp on its own feed; **Grid power** then means what feeds that sub-panel. This last rule is not used for a load center whose **Panel type** is set to Main, and not when there are two such clamps: rename the device of the one you mean so that it has **Grid** in its name. A clamp Leviton types as solar is never used.
+
+**Solar on a smart breaker.** Set that breaker's **Circuit Type** to **Solar** in the My Leviton app (the breaker's details on the card show what it is set to). The clamp reads what is left after the solar, so the header then shows a third cell, **Solar**, the watts those breakers feed in; **Monitored** is the other breakers' load, plus anything a solar breaker draws; and **Unmonitored** is the grid reading plus Solar, less Monitored. A breaker that feeds another load center or a garage with solar of its own counts the same way if it is typed Solar. Solar on a breaker that isn't a smart one, or wired through a breaker but not typed Solar, can't be told apart, and the split is then wrong.
+
+The load center's **Watts** and **Amps** sensors, per leg too, are its load whatever **Panel load shows** says: a solar breaker is counted only while it draws power. So the breakers' total (the default), the leg amps and the share of the load capacity leave production out. A breaker has to be typed **Solar** for this.
+
+You can change it in three places:
+
+- **The gear in the card's header**, if you are an administrator. It opens a **Settings** sheet with **Panel load shows**. Make your choices, then press **Save**: the sheet says **Saved.** and the card follows at once, without reloading the integration. This is the way to set it on the [sidebar page](#sidebar-page), which has no card settings of its own. If the integration has just been updated, restart Home Assistant first, or the sheet says so instead of saving. With **Grid power** chosen but no Grid CT clamp found for the load center, the sheet says so too, and the panel keeps showing the breakers' total. The same sheet also sets the load center's own type, capacity and feeder (see [Sub-panels](#sub-panels) and [Panel type and load capacity](#panel-type-and-load-capacity)).
+- **Panel load shows** in the integration's options (**Settings > Devices & services > Leviton LDATA > Configure**). It is one setting for the whole Leviton account: every card, the sidebar page and every load center of the account follow it.
+- **`panel_load`** on a single card (in YAML, or **Panel load shows** in the card's editor): `grid` or `monitored` for that card only, which wins over the integration's setting; `auto`, the default, follows it. The sheet says so when a card has a setting of its own.
 
 ### Showing live CT (Grid/Solar) Watts and Amps above the panel card
 
@@ -245,7 +264,9 @@ Leviton reports each load center separately; nothing in its data says that one o
 1. Open **Settings > Devices & Services > Leviton LDATA > Configure** and expand **Sub-panels**. The section is there when the integration has found two or more load centers.
 2. Each load center has a field under its name. For a sub-panel, choose the breaker in the other load center that feeds it (listed as *load center · position · breaker name*). Leave the others on **Not fed from another load center**.
    If that breaker isn't a smart breaker, also enter its size in the field below, ending in **(Amps)**: Leviton knows a smart breaker's rating but not a dumb one's.
-3. Save. The integration reloads, and the link shows without a restart.
+3. Save. The link shows at once, without a reload or a restart.
+
+Or, on a panel card, open the **gear** in the header (administrators only) and, under **This load center**, choose what feeds it in **Fed from**, and its size under **Feeding breaker size (A)** if it isn't a smart breaker. It sets the same options for that one load center, with the same rules: a breaker can feed only one load center, and load centers can't feed each other in a circle. Press **Save** to apply your choices; a refused one is named and stays in the sheet for you to change.
 
 What you get:
 
@@ -288,7 +309,7 @@ There's no registry mapping a device id to "the dashboard view showing its card"
 
 #### Breakers that Metering Accessories meter
 
-A standard breaker that Leviton Metering Accessories (LSBMA) meter has no device of its own: each accessory is a breaker device, one for each pole. The panel card draws the two of them as the one breaker they meter, in its own position and as a 2-pole breaker, and adds their readings up: its label shows the power of both poles and the mean of their currents, and its detail sheet adds up their energy, with the second accessory's own rows beneath. Each accessory is still a device of its own, with its own entities.
+A standard breaker that Leviton Metering Accessories (LSBMA) meter has no device of its own: each accessory is a breaker device, one for each pole. The panel card draws the two of them as the one breaker they meter, in its own position and as a 2-pole breaker, and adds their readings up: its label shows the power of both poles and the mean of their currents, and its detail sheet adds up their energy, with what each pole reads beneath each total, and lists both accessories' own entities as **First pole** and **Second pole**. Each accessory is still a device of its own, with its own entities.
 
 Leviton stores no rating for that breaker. The accessories report their own 125 A, which says nothing about it, so the card prints none. To print the real size:
 
@@ -315,7 +336,9 @@ Leviton doesn't report what a load center can carry either. Give each load cente
    - **Main panel (hide main breaker)**: the same panel, without the main breaker drawn.
    - **Sub-panel (no main breaker)**, the default: one fed from a main breaker by the meter, or from a breaker in another load center (see [Sub-panels](#sub-panels)). No main breaker is drawn.
 3. In the field ending in **(Amps)**, enter its capacity: the main breaker's rating for a main panel, or the feeding breaker's rating for a sub-panel. Leave it empty to show neither.
-4. Save. The integration reloads, and the cards show it without a restart.
+4. Save. The cards show it at once, without a reload or a restart.
+
+The gear in a panel card's header (administrators only) sets the same for that one load center, under **This load center**: **Panel type** and **Load capacity (A)**. A card's own `load_capacity` wins over it there too, and the sheet says so.
 
 The main breaker is Leviton's 2nd Gen one (LM100-T to LM225-T). It shows as switched off when neither leg has voltage, and at the bottom of the panel it is upside down, as it is fitted there. A dashboard card's own `load_capacity` wins over the capacity set here, and its `rotate_180` over the orientation Leviton reports. The integration reads that orientation when it starts, so after changing it in the My Leviton app, reload the integration or restart Home Assistant.
 
@@ -436,6 +459,8 @@ If you add a new Decora device to your account, reload the integration to pick i
 ## Firmware Update Notifications
 
 Your panel and any Decora devices each get a firmware `update` entity (Settings > Devices & Services > your device) that reports when Leviton has a newer firmware version available — installing it still happens in the My Leviton app, this is detection only.
+
+On an LWHEM, no update is offered while Leviton has recalled its current LWHEM firmware, as in the My Leviton app, unless the hub is already downloading or applying one. The version the hub has staged stays in the entity's `staged_firmware` attribute.
 
 To get notified when one becomes available, import this blueprint and create an automation from it — it automatically covers every current and future LDATA `update.*` entity, no per-device setup required:
 

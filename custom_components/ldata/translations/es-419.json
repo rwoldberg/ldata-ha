@@ -52,6 +52,7 @@
                     "allow_led_blink": "Permitir identificar",
                     "enable_decora": "Habilitar los dispositivos Decora Smart Wi-Fi",
                     "show_sidebar_panel": "Mostrar el centro de carga en la barra lateral",
+                    "panel_load": "La carga total muestra",
                     "gap_handling": "Manejo de intervalos sin datos (solo firmware antiguo)",
                     "gap_threshold": "Umbral de intervalo sin datos (min)",
                     "energy_tracking_mode": "Modo de seguimiento de energía (paneles LDATA)",
@@ -70,6 +71,7 @@
                     "allow_led_blink": "Si está habilitada, HA creará una entidad de tipo interruptor (switch) por cada interruptor del centro de carga para hacer parpadear su LED y poder identificarlo físicamente. Si está deshabilitada, no se crean entidades de control del LED. Es independiente de “Permitir el control de los interruptores”.",
                     "enable_decora": "Si está habilitada, LDATA también detectará los interruptores de pared, atenuadores, ventiladores, tomacorrientes y GFCI Decora Smart Wi-Fi de su cuenta y creará sus entidades. Déjela deshabilitada si no tiene ninguno: así se evitan llamadas adicionales a la API en cada actualización.",
                     "show_sidebar_panel": "Agrega a la barra lateral de Home Assistant un elemento que abre una vista interactiva a página completa de su centro de carga. Si tiene más de una entrada de LDATA, la misma página muestra los centros de carga de todas las entradas que tengan esta opción activada.",
+                    "panel_load": "La potencia de la red usa tu pinza CT de red, así que cuenta todos los circuitos, incluso los que no tienen un interruptor inteligente. Déjalo en la suma de los interruptores si la energía solar alimenta este tablero a través de un interruptor, porque entonces la pinza mide lo que queda después de la solar.",
                     "gap_handling": "Respaldo para firmware antiguo sin contadores de energía por hardware. Define cómo manejan los sensores de energía diaria de los interruptores los intervalos en los que no se reciben datos. Omitir: lo más seguro. Extrapolar: se asume la última potencia conocida. Promediar: punto intermedio. Los centros de carga con firmware 2.0+ usan contadores por hardware e ignoran esta configuración.",
                     "gap_threshold": "Tiempo sin datos tras el cual se activa el manejo de intervalos sin datos (1-30 minutos). Solo se aplica al cálculo de respaldo de potencia×tiempo en firmware antiguo.",
                     "energy_tracking_mode": "Cómo se registra la energía consumida por los breakers en los paneles LDATA. Automático (predeterminado): cada panel usa sus contadores acumulados hasta que sus valores muestran que son incrementos por hora (como en un DAU) y entonces pasa al registro de incrementos por hora; el resultado se recuerda. Incrementos por hora: usar siempre el registro. Contador acumulado: nunca usar el registro. Los paneles WHEMS ignoran esta configuración.",
@@ -107,6 +109,12 @@
                 "skip": "Omitir: no acumular energía durante los intervalos sin datos",
                 "extrapolate": "Extrapolar: asumir que se mantuvo la última potencia conocida",
                 "average": "Promediar: usar el promedio entre la última potencia y la de recuperación"
+            }
+        },
+        "panel_load": {
+            "options": {
+                "monitored": "Suma de los interruptores",
+                "grid": "Potencia de la red, dividida en monitoreada y sin monitoreo"
             }
         },
         "sub_panel_feed": {
@@ -212,8 +220,36 @@
                 "notcommunicating": "Sin comunicación",
                 "normal": "Normal"
             },
+            "settings": {
+                "title": "Configuración",
+                "scope": "Se guarda en la integración: vale para todas las tarjetas y para la página de la barra lateral, y para todos los tableros de esta cuenta de Leviton.",
+                "overridden": "Esta tarjeta tiene su propio ajuste de la carga total, que prevalece aquí.",
+                "failed": "No se pudo guardar la configuración. Inténtalo de nuevo.",
+                "this_panel": "Este centro de carga",
+                "type": "Tipo de centro de carga",
+                "type_main": "Principal (interruptor principal)",
+                "type_main_hidden": "Principal (ocultar interruptor principal)",
+                "type_sub": "Subpanel (sin interruptor principal)",
+                "capacity": "Capacidad de carga (A)",
+                "capacity_overridden": "Esta tarjeta tiene su propia capacidad de carga, que prevalece aquí.",
+                "fed": "Alimentado desde",
+                "fed_none": "No se alimenta de otro centro de carga",
+                "fed_size": "Tamaño del interruptor que lo alimenta (A)",
+                "fed_size_help": "Solo hace falta si no es un interruptor inteligente.",
+                "err_loop": "Eso haría que los centros de carga se alimenten entre sí en círculo.",
+                "err_same": "Otro centro de carga ya se alimenta de ese interruptor.",
+                "save": "Guardar",
+                "saved": "Guardado.",
+                "invalid_size": "Ingresa un tamaño de 1 a 1200 A.",
+                "restart": "Reinicia Home Assistant para terminar de instalar esta actualización y vuelve a cargar la página.",
+                "no_grid": "No se encontró ninguna pinza CT de red para este centro de carga, así que el panel sigue mostrando el total de los interruptores. Si una pinza CT mide lo que lo alimenta, pon «Grid» en su nombre.",
+                "capacity_help": "Cuánta carga admite este centro de carga, en amperios: la capacidad de su interruptor principal o la del interruptor que lo alimenta. Déjalo vacío para no indicar ninguna."
+            },
             "meter": {
                 "panel_load": "Carga total",
+                "solar": "Solar",
+                "monitored": "Monitoreado",
+                "unmonitored": "Sin monitoreo",
                 "leg_1": "Fase 1",
                 "leg_2": "Fase 2",
                 "frequency": "Frecuencia",
@@ -299,6 +335,7 @@
                 "operational_state": "Estado operativo",
                 "diagnostics": "Diagnóstico",
                 "breaker_state": "Estado del interruptor",
+                "first_pole": "Primer polo",
                 "second_pole": "Segundo polo",
                 "remote_state": "Estado remoto",
                 "previous_state": "Estado anterior",
@@ -360,6 +397,11 @@
             "appearance_auto": "Según el tema",
             "appearance_light": "Intensa",
             "appearance_dark": "Tenue",
+            "panel_load": "La carga total muestra",
+            "panel_load_auto": "Según las opciones de la integración",
+            "panel_load_monitored": "Suma de los interruptores",
+            "panel_load_grid": "Potencia de la red, dividida en monitoreada y sin monitoreo",
+            "panel_load_help": "La potencia de red usa la pinza CT de red (Grid), así que cuenta todos los circuitos, incluidos los que no tienen interruptor inteligente, y baja de cero cuando exportas a la red. Si la solar está en un interruptor inteligente, pon su Circuit Type en Solar en la app My Leviton: se mostrará como Solar y no contará como Monitoreado.",
             "load_capacity": "Capacidad de carga (opcional)",
             "load_capacity_help": "Cuánta carga admite este centro de carga, en amperios: la capacidad de su interruptor principal o la del interruptor que lo alimenta. Déjelo vacío para usar la capacidad configurada en las opciones de la integración."
         }
