@@ -17,8 +17,6 @@ from custom_components.ldata import panel_settings as ps
 from custom_components.ldata.config_flow import _MainBreakerSection, _SubPanelSection
 from custom_components.ldata.const import DOMAIN
 
-pytestmark = pytest.mark.asyncio
-
 # Three load centers: "main" with a 2-pole breaker at 2/4 and one at 6, "garage" and "shed".
 DATA = {
     "panels": [
@@ -242,6 +240,7 @@ async def _save(hass, device_id, changes, **kw):
     return await _run(ps._handle_save, hass, {"type": ps.SAVE, "device_id": device_id, "changes": changes}, **kw)
 
 
+@pytest.mark.asyncio
 async def test_an_admin_reads_a_load_centers_settings() -> None:
     async with _home_assistant() as hass:
         _entry, devices = _loaded(hass, {"main_breakers": {"main": {"rating": 200, "type": "main"}}})
@@ -250,6 +249,7 @@ async def test_an_admin_reads_a_load_centers_settings() -> None:
         assert result["panel_id"] == "main" and result["type"] == "main" and result["rating"] == 200
 
 
+@pytest.mark.asyncio
 async def test_saving_changes_the_options_and_answers_with_the_new_settings() -> None:
     async with _home_assistant() as hass:
         entry, devices = _loaded(hass, {"three_phase": True})
@@ -260,6 +260,7 @@ async def test_saving_changes_the_options_and_answers_with_the_new_settings() ->
         assert result["fed"]["value"] == "main|2" and result["fed"]["rating"] == 50
 
 
+@pytest.mark.asyncio
 async def test_a_save_that_changes_nothing_leaves_the_options_alone() -> None:
     async with _home_assistant() as hass:
         entry, devices = _loaded(hass, {"three_phase": True})
@@ -268,6 +269,7 @@ async def test_a_save_that_changes_nothing_leaves_the_options_alone() -> None:
         assert dict(entry.options) == before
 
 
+@pytest.mark.asyncio
 async def test_a_refused_change_is_an_error_and_changes_nothing() -> None:
     async with _home_assistant() as hass:
         entry, devices = _loaded(hass, {"sub_panels": {"main": {"panel": "garage", "position": 1}}})
@@ -277,6 +279,7 @@ async def test_a_refused_change_is_an_error_and_changes_nothing() -> None:
         assert dict(entry.options) == before
 
 
+@pytest.mark.asyncio
 async def test_someone_who_is_not_an_admin_can_neither_read_nor_save() -> None:
     async with _home_assistant() as hass:
         entry, devices = _loaded(hass)
@@ -287,6 +290,7 @@ async def test_someone_who_is_not_an_admin_can_neither_read_nor_save() -> None:
         assert "main_breakers" not in entry.options
 
 
+@pytest.mark.asyncio
 async def test_a_device_that_is_not_a_load_center_is_not_found() -> None:
     async with _home_assistant() as hass:
         entry, _devices = _loaded(hass)
@@ -295,6 +299,7 @@ async def test_a_device_that_is_not_a_load_center_is_not_found() -> None:
         assert "main_breakers" not in entry.options
 
 
+@pytest.mark.asyncio
 async def test_a_device_of_another_integration_is_not_found() -> None:
     async with _home_assistant() as hass:
         _loaded(hass)
@@ -304,6 +309,7 @@ async def test_a_device_of_another_integration_is_not_found() -> None:
         assert (await _get(hass, device.id)).send_error.call_args.args[1] == "not_found"
 
 
+@pytest.mark.asyncio
 async def test_an_entry_that_is_not_loaded_is_not_found() -> None:
     async with _home_assistant() as hass:
         entry = MockConfigEntry(domain=DOMAIN, data={})
@@ -329,6 +335,7 @@ def test_the_commands_take_only_what_the_sheet_sends() -> None:
             schema({**base, "changes": bad})
 
 
+@pytest.mark.asyncio
 async def test_the_commands_are_registered_with_the_integration() -> None:
     async with _home_assistant() as hass:
         from custom_components.ldata import display_options

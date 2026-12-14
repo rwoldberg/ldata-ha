@@ -123,7 +123,7 @@ def _panel_of(hass: HomeAssistant, device_id: str) -> tuple[Any, str] | None:
         return None
     panel_ids = [ident[1] for ident in device.identifiers if len(ident) == 2 and ident[0] == DOMAIN]
     entry = next(
-        (candidate for candidate in hass.config_entries.async_entries(DOMAIN) if candidate.entry_id in device.config_entries),
+        (candidate for candidate in hass.config_entries.async_entries(DOMAIN) if candidate.entry_id == device.config_entry_id),
         None,
     )
     if entry is None or not panel_ids:

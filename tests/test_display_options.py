@@ -19,8 +19,6 @@ from custom_components.ldata.binary_sensor import LdataCloudConnectedSensor
 from custom_components.ldata.config_flow import OptionsFlow
 from custom_components.ldata.const import DOMAIN, PANEL_LOAD, PANEL_LOAD_GRID, PANEL_LOAD_MONITORED
 
-pytestmark = pytest.mark.asyncio
-
 
 # ── The option values ──────────────────────────────────────────────────
 
@@ -88,6 +86,7 @@ def _flow(entry: ConfigEntry) -> OptionsFlow:
     return flow
 
 
+@pytest.mark.asyncio
 async def test_the_form_offers_the_setting_with_its_current_value() -> None:
     form = await _flow(_entry({PANEL_LOAD: PANEL_LOAD_GRID})).async_step_init()
     marker = next(m for m in form["data_schema"].schema if str(m) == PANEL_LOAD)
@@ -96,6 +95,7 @@ async def test_the_form_offers_the_setting_with_its_current_value() -> None:
     assert validated[PANEL_LOAD] == PANEL_LOAD_GRID
 
 
+@pytest.mark.asyncio
 async def test_the_form_saves_the_setting_and_refuses_a_bad_one() -> None:
     entry = _entry({})
     flow = _flow(entry)
@@ -122,6 +122,7 @@ async def _changed(old: dict, new: dict):
     return reload, coordinator, seen
 
 
+@pytest.mark.asyncio
 async def test_a_display_change_alone_does_not_reload_and_updates_the_entities() -> None:
     reload, coordinator, seen = await _changed({}, {PANEL_LOAD: PANEL_LOAD_GRID})
     reload.assert_not_awaited()
@@ -129,24 +130,28 @@ async def test_a_display_change_alone_does_not_reload_and_updates_the_entities()
     assert seen["display"] == display.live_values({PANEL_LOAD: PANEL_LOAD_GRID})
 
 
+@pytest.mark.asyncio
 async def test_any_other_change_reloads() -> None:
     reload, coordinator, _seen = await _changed({"three_phase": False}, {"three_phase": True})
     reload.assert_awaited_once()
     coordinator.async_update_listeners.assert_not_called()
 
 
+@pytest.mark.asyncio
 async def test_a_display_change_with_another_one_reloads_once() -> None:
     reload, coordinator, _seen = await _changed({}, {PANEL_LOAD: PANEL_LOAD_GRID, "three_phase": True})
     reload.assert_awaited_once()
     coordinator.async_update_listeners.assert_not_called()
 
 
+@pytest.mark.asyncio
 async def test_an_update_that_changes_nothing_does_neither() -> None:
     reload, coordinator, _seen = await _changed({PANEL_LOAD: PANEL_LOAD_GRID}, {PANEL_LOAD: PANEL_LOAD_GRID})
     reload.assert_not_awaited()
     coordinator.async_update_listeners.assert_not_called()
 
 
+@pytest.mark.asyncio
 async def test_feeds_and_capacities_do_not_reload_either_and_refresh_the_sidebar() -> None:
     for key, value in (
         ("sub_panels", {"b": {"panel": "a", "position": 4}}),
@@ -161,6 +166,7 @@ async def test_feeds_and_capacities_do_not_reload_either_and_refresh_the_sidebar
         refresh.assert_awaited_once_with(hass)
 
 
+@pytest.mark.asyncio
 async def test_the_sidebar_is_not_refreshed_for_a_change_it_does_not_show() -> None:
     seen = _setup({})
     refresh = AsyncMock()
@@ -170,6 +176,7 @@ async def test_the_sidebar_is_not_refreshed_for_a_change_it_does_not_show() -> N
     refresh.assert_not_awaited()
 
 
+@pytest.mark.asyncio
 async def test_the_same_display_value_twice_updates_once() -> None:
     seen = _setup({})
     coordinator = MagicMock()
@@ -209,6 +216,7 @@ async def _call(hass, device_id: str, options: dict, *, admin: bool = True) -> M
     return connection
 
 
+@pytest.mark.asyncio
 async def test_an_admin_saves_the_setting_on_the_panels_entry() -> None:
     async with _home_assistant() as hass:
         entry, device = _panel(hass)
@@ -217,6 +225,7 @@ async def test_an_admin_saves_the_setting_on_the_panels_entry() -> None:
         connection.send_result.assert_called_once_with(7, {PANEL_LOAD: PANEL_LOAD_GRID})
 
 
+@pytest.mark.asyncio
 async def test_saving_keeps_the_other_options() -> None:
     async with _home_assistant() as hass:
         entry, device = _panel(hass, {"three_phase": True, "log_fields": "x"})
@@ -224,6 +233,7 @@ async def test_saving_keeps_the_other_options() -> None:
         assert entry.options == {"three_phase": True, "log_fields": "x", PANEL_LOAD: PANEL_LOAD_GRID}
 
 
+@pytest.mark.asyncio
 async def test_someone_who_is_not_an_admin_changes_nothing() -> None:
     async with _home_assistant() as hass:
         entry, device = _panel(hass)
@@ -232,6 +242,7 @@ async def test_someone_who_is_not_an_admin_changes_nothing() -> None:
         assert PANEL_LOAD not in entry.options
 
 
+@pytest.mark.asyncio
 async def test_a_device_that_is_not_a_load_center_is_not_found() -> None:
     async with _home_assistant() as hass:
         entry, _device = _panel(hass)
@@ -240,6 +251,7 @@ async def test_a_device_that_is_not_a_load_center_is_not_found() -> None:
         assert connection.send_error.call_args.args[1] == "not_found"
 
 
+@pytest.mark.asyncio
 async def test_a_device_of_another_integration_is_not_found() -> None:
     async with _home_assistant() as hass:
         _panel(hass)

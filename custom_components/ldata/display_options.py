@@ -116,7 +116,7 @@ async def _handle_display_options(hass: HomeAssistant, connection: Any, msg: dic
         (
             candidate
             for candidate in hass.config_entries.async_entries(DOMAIN)
-            if device is not None and candidate.entry_id in device.config_entries
+            if device is not None and candidate.entry_id == device.config_entry_id
         ),
         None,
     )
