@@ -2,7 +2,7 @@
 
 All notable changes to the Leviton LDATA integration are documented here.
 
-## 2.1.1 - Unreleased
+## 2.2.0 - 2026-12-14
 
 ### Added
 - **The panel card has a settings gear for administrators.** It sits among the lights in the card's header and opens a **Settings** sheet with the display options (for now, **Panel load shows**) and, under **This load center**, the load center's own type, load capacity and what feeds it (the same choices as the **Panel type and load capacity** and **Sub-panels** sections of Configure, with the same refusals: a breaker feeds one load center, and load centers can't feed each other in a circle). Choices are kept until **Save** is pressed, which then says **Saved.** (or why not: a refused feed, or a Home Assistant that has not been restarted since the update). With **Grid power** chosen and no Grid CT clamp found, the sheet says so. They are saved with the integration through new administrators-only commands, `ldata/display_options` and `ldata/panel_settings`, and the panel's Cloud Connected entity publishes them, so they hold for every card and the sidebar page. Changing only one of these options, here or in Configure, no longer reloads the integration, so nothing goes unavailable; the sidebar page is put in order again at once. The gear is left off the panel inside a sub-panel dialog.
