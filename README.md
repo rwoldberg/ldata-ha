@@ -16,6 +16,14 @@ Monitor and control Leviton smart breakers through your [My Leviton](https://my.
 
 <p align="center"><em>The included panel card, shown with example data from a made-up house.</em></p>
 
+## 🙌 A huge thank you to kedube
+
+> **The realistic panel design is the work of [kedube](https://github.com/rwoldberg/ldata-ha/pulls?q=is%3Apr+state%3Aclosed+author%3Akedube).** The card that looks like the load center on your wall, with its cover, dead front and every breaker in its real space, exists because of them, right down to the Blender script that renders it.
+>
+> They also brought the sidebar page, sub-panel links, 20 translations, the main breaker and load capacity settings, and a long run of fixes for reliability, privacy and sign-in.
+>
+> **Thank you, kedube!** [See their pull requests →](https://github.com/rwoldberg/ldata-ha/pulls?q=is%3Apr+state%3Aclosed+author%3Akedube)
+
 ## Contents
 
 - [Features](#features)

@@ -4,6 +4,8 @@
 
 The card that shows your panel as it looks on the wall, on a dashboard or as a page of its own in the sidebar.
 
+> 🙌 **A huge thank you to [kedube](https://github.com/rwoldberg/ldata-ha/pulls?q=is%3Apr+state%3Aclosed+author%3Akedube)**, who created the realistic panel design and the sidebar page.
+
 ## Contents
 
 - [What it shows](#what-it-shows)
