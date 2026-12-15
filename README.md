@@ -1,6 +1,6 @@
 # Leviton LDATA for Home Assistant
 
-Monitor and control Leviton smart breakers through your [My Leviton](https://my.leviton.com/) account, with LDATA and LWHEM hubs.
+Monitor and control Leviton smart breakers through your [My Leviton](https://my.leviton.com/) account, with LDATA and LWHEM hubs. It also supports **Decora Smart Wi-Fi** switches, dimmers, fans, outlets and GFCI outlets on the same account (optional, [see below](#decora-smart-wi-fi-support)).
 
 [![Latest release](https://img.shields.io/github/v/release/rwoldberg/ldata-ha)](https://github.com/rwoldberg/ldata-ha/releases)
 [![Home Assistant 2026.8 or newer](https://img.shields.io/badge/Home%20Assistant-2026.8%2B-41BDF5?logo=homeassistant&logoColor=white)](#installation)
@@ -49,7 +49,7 @@ Monitor and control Leviton smart breakers through your [My Leviton](https://my.
 - **Breaker control and Identify** (both off by default): switch breakers, or blink a breaker's LED to find it.
 - **Sub-panels, load capacity, Metering Accessories, and grid and solar** readings on the card.
 - **Firmware update notifications** for your panel and Decora devices.
-- **Decora Smart Wi-Fi devices** on the same account (optional).
+- **Decora Smart Wi-Fi devices** on the same account: lights and dimmers, fans, switches, outlets and GFCI outlets, controlled and updated in real time ([details](#decora-smart-wi-fi-support), off by default).
 - **Translated** setup dialogs and card (see [Languages](#languages)).
 
 ## Panel Card (Lovelace)
@@ -166,7 +166,20 @@ By default it creates a persistent notification inside Home Assistant. To get a 
 
 ## Decora Smart Wi-Fi Support
 
-Optional support for Leviton's **Decora Smart Wi-Fi** switches, dimmers, fans, outlets, GFCI outlets and bridges on the same account. Turn on **Enable Decora Smart Wi-Fi devices** during setup or in the options. See [what it creates and the supported models](https://github.com/rwoldberg/ldata-ha/blob/main/docs/decora.md).
+The integration also supports Leviton's **Decora Smart Wi-Fi** product line, a separate line of devices from the LDATA and LWHEM breaker panels, on the same My Leviton account. It is off by default, because most LDATA users have none of these and leaving it off avoids extra API calls on every update.
+
+Turn on **Enable Decora Smart Wi-Fi devices** during setup, or later under **Settings > Devices & Services > Leviton LDATA > Configure**. Every supported device on your account is discovered automatically, with no device IDs or manual setup.
+
+| Device | Entities |
+|---|---|
+| Lights and dimmers | `light` (on/off, plus brightness if it dims) |
+| Fans | `fan` (on/off, plus speed if supported) |
+| Switches, outlets and GFCI outlets | `switch` |
+| GFCI outlets | Fault status (Protected, Fault, Test), a buzzer `switch` and a silence-alert `button` |
+| Every device | Wi-Fi signal strength, connectivity and an Identify `button` |
+| Dimmers and motion-capable devices | Settings such as auto-shutoff, status LED, fade rate and motion timing, where the device supports them |
+
+Supported models include the `D2` and `DW` series (for example `D26HD`, `D2ELV`, `DW6HD`, `D215S`, `DW15S`, `D24SF`, `D2GF1`) and the `MLWSB` Wi-Fi bridge. State changes, such as flipping a physical switch, reach Home Assistant immediately. See the [full model list](https://github.com/rwoldberg/ldata-ha/blob/main/docs/decora.md#supported-decora-devices) and [what each device creates](https://github.com/rwoldberg/ldata-ha/blob/main/docs/decora.md#what-gets-created).
 
 ## Languages
 
